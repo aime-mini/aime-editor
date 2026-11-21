@@ -194,7 +194,12 @@ The test cases - write them as a tester would, before any code exists:
   "kept" test must pass there.
 
 The plan:
-- Every case above must appear in at least one test's "case".
+- Every case above must appear in at least one test's "case", and every test is automated. A case
+  proved on the running software gets a test that starts it and drives it - real requests, a browser
+  driven by a tool - not a note that someone will look.
+- "file" is the path, from the repository root, of the file the test will be written in - never a
+  description of how it runs. Once the code is written, a planned file that is not on disk is a case
+  with no test.
 - Tests go where this repository puts them, in the runner it already uses - not where you would
   put them.
 - Name a test by the behaviour it proves, not by the function it calls.
