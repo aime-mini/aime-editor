@@ -7,14 +7,23 @@
 //! `.gitignore` files, `info/exclude` and the global excludes all count. The
 //! ignored folders found are remembered: git cannot re-include anything under
 //! an excluded folder, so every later change inside one is known without asking.
+//!
+//! A workspace may be a folder of several repositories rather than one. Git
+//! fails a whole `check-ignore` call (exit 128) when a single path lies outside
+//! the repository it was run in, so each path is put to the repository nearest
+//! to it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// The file whose change can make a remembered folder no longer ignored.
 const GITIGNORE: &str = ".gitignore";
+
+/// The entry that makes a folder the top of a repository: a directory in a
+/// clone, a file in a linked worktree or a submodule.
+const GIT_ENTRY: &str = ".git";
 
 /// `git check-ignore`'s exit codes: some paths ignored, none ignored. Anything
 /// else (128) means it could not tell - the folder is not in a repository, or a
@@ -55,30 +64,19 @@ impl GitIgnored {
             kept: Vec::new(),
             ignored: known,
         };
-        if unknown.is_empty() {
-            return split;
-        }
-        let asked = self.with_folders_above(&unknown);
-        let ignored = match ask_git(&self.root, &asked) {
-            Ok(ignored) => ignored,
-            Err(err) => {
-                eprintln!(
-                    "[git_ignored] could not ask git what it ignores in {}: {err}",
-                    self.root.display()
-                );
-                BTreeSet::new()
-            }
-        };
-        for path in unknown {
-            if let Some(folder) = self.topmost_ignored_folder(Path::new(&path), &ignored) {
-                if !self.folders.contains(&folder) {
-                    self.folders.push(folder);
+        for (repository, paths) in self.by_repository(unknown) {
+            let ignored = ask_git_or_log(&repository, &with_folders_above(&repository, &paths));
+            for path in paths {
+                if let Some(folder) = topmost_ignored_folder(&repository, Path::new(&path), &ignored) {
+                    if !self.folders.contains(&folder) {
+                        self.folders.push(folder);
+                    }
+                    split.ignored.push(path);
+                } else if ignored.contains(&path) {
+                    split.ignored.push(path);
+                } else {
+                    split.kept.push(path);
                 }
-                split.ignored.push(path);
-            } else if ignored.contains(&path) {
-                split.ignored.push(path);
-            } else {
-                split.kept.push(path);
             }
         }
         split
@@ -88,32 +86,68 @@ impl GitIgnored {
         self.folders.iter().any(|folder| path.starts_with(folder))
     }
 
-    /// The folders between the root and each path, below the root: asked about
-    /// with the paths, they say which folder made a path ignored.
-    fn folders_between(&self, path: &Path) -> Vec<PathBuf> {
+    /// Groups `paths` by the folder git is asked in for each of them.
+    fn by_repository(&self, paths: Vec<String>) -> BTreeMap<PathBuf, Vec<String>> {
+        let mut groups: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
+        for path in paths {
+            groups
+                .entry(self.repository_of(Path::new(&path)))
+                .or_default()
+                .push(path);
+        }
+        groups
+    }
+
+    /// The nearest folder at or below the root that tops a repository holding
+    /// `path`. Without one, the root itself: it may lie inside a repository
+    /// further up, and if it does not, git answers that it cannot tell.
+    fn repository_of(&self, path: &Path) -> PathBuf {
         path.ancestors()
             .skip(1)
-            .take_while(|folder| folder.starts_with(&self.root) && *folder != self.root)
-            .map(Path::to_path_buf)
-            .collect()
+            .take_while(|folder| folder.starts_with(&self.root))
+            .find(|folder| folder.join(GIT_ENTRY).exists())
+            .unwrap_or(&self.root)
+            .to_path_buf()
     }
+}
 
-    fn with_folders_above(&self, paths: &[String]) -> Vec<String> {
-        let mut asked: BTreeSet<String> = paths.iter().cloned().collect();
-        for path in paths {
-            for folder in self.folders_between(Path::new(path)) {
-                asked.insert(folder.to_string_lossy().into_owned());
-            }
+/// The folders between `top` and `path`, below `top`: asked about with the
+/// paths, they say which folder made a path ignored.
+fn folders_between(top: &Path, path: &Path) -> Vec<PathBuf> {
+    path.ancestors()
+        .skip(1)
+        .take_while(|folder| folder.starts_with(top) && *folder != top)
+        .map(Path::to_path_buf)
+        .collect()
+}
+
+fn with_folders_above(top: &Path, paths: &[String]) -> Vec<String> {
+    let mut asked: BTreeSet<String> = paths.iter().cloned().collect();
+    for path in paths {
+        for folder in folders_between(top, Path::new(path)) {
+            asked.insert(folder.to_string_lossy().into_owned());
         }
-        asked.into_iter().collect()
     }
+    asked.into_iter().collect()
+}
 
-    fn topmost_ignored_folder(&self, path: &Path, ignored: &BTreeSet<String>) -> Option<PathBuf> {
-        self.folders_between(path)
-            .into_iter()
-            .rev()
-            .find(|folder| ignored.contains(folder.to_string_lossy().as_ref()))
-    }
+fn topmost_ignored_folder(top: &Path, path: &Path, ignored: &BTreeSet<String>) -> Option<PathBuf> {
+    folders_between(top, path)
+        .into_iter()
+        .rev()
+        .find(|folder| ignored.contains(folder.to_string_lossy().as_ref()))
+}
+
+/// What git ignores among `paths` in `folder`; nothing when git cannot be
+/// asked, which is reported rather than mistaken for an answer.
+fn ask_git_or_log(folder: &Path, paths: &[String]) -> BTreeSet<String> {
+    ask_git(folder, paths).unwrap_or_else(|err| {
+        eprintln!(
+            "[git_ignored] could not ask git what it ignores in {}: {err}",
+            folder.display()
+        );
+        BTreeSet::new()
+    })
 }
 
 /// Asks git which of `paths` it ignores in `root`; it answers with the paths
@@ -219,6 +253,42 @@ mod tests {
         ]);
         assert_eq!(split.ignored, Vec::<String>::new());
         assert!(ignored.folders.is_empty());
+        std::fs::remove_dir_all(&root).expect("clean up");
+    }
+
+    #[test]
+    fn asks_each_repository_of_a_folder_that_holds_several() {
+        let root = std::env::temp_dir().join(format!("aime-git-ignored-several-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for (repository, ignores) in [("shop", "build/\n"), ("admin", "*.log\n")] {
+            let folder = root.join(repository);
+            std::fs::create_dir_all(folder.join("build")).expect("mkdir");
+            git(&folder, &["init", "-q"]);
+            std::fs::write(folder.join(".gitignore"), ignores).expect("write");
+        }
+        let build_output = path(&root, "shop/build/app.dll");
+        let source = path(&root, "shop/Program.cs");
+        let log = path(&root, "admin/run.log");
+        let admin_build = path(&root, "admin/build/app.dll");
+        // Outside every repository: git cannot tell, and that must not spoil
+        // the answers of the repositories asked beside it.
+        let notes = path(&root, "notes.txt");
+
+        let mut ignored = GitIgnored::new(&root);
+        let split = ignored.split(vec![
+            build_output.clone(),
+            source.clone(),
+            log.clone(),
+            admin_build.clone(),
+            notes.clone(),
+        ]);
+        let sorted = |mut paths: Vec<String>| {
+            paths.sort();
+            paths
+        };
+        assert_eq!(sorted(split.ignored), sorted(vec![build_output, log]));
+        assert_eq!(sorted(split.kept), sorted(vec![source, admin_build, notes]));
+        assert_eq!(ignored.folders, vec![root.join("shop/build")]);
         std::fs::remove_dir_all(&root).expect("clean up");
     }
 
