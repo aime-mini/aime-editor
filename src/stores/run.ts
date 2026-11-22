@@ -39,6 +39,8 @@ import {
   declareCaseTestsRule,
   declareRerunRule,
   parseCaseTests,
+  parseTestSupport,
+  supportsTheTests,
   parseRerun,
   rerunFileOf,
   rerunVerdictOf,
@@ -1950,7 +1952,11 @@ async function verify(context: Context, set: Setter, get: Getter): Promise<Phase
       rounds.push(`blind:${ids}`);
       tried.push(translate("run.blindFixing", { attempt: round, detail: ids }));
       note(set, "verify", tried[tried.length - 1]);
-      const asking = [BLIND_TESTS_PROMPT, ...blind.failing.map(blindLine)].join("\n\n");
+      const asking = [
+        BLIND_TESTS_PROMPT,
+        ...blind.failing.map(blindLine),
+        [SET_ASIDE_FILES, ...blind.setAside.map((path) => `- ${path}`)].join("\n"),
+      ].join("\n\n");
       const halt = haltedBy(await runAgent(context, asking, set, get, "verify"));
       if (halt !== null) return halt;
       continue;
@@ -1986,12 +1992,14 @@ interface BlindCase {
   id: string;
   kind: CaseKind;
   command: string;
+  /** The tail of what the run printed - why a kept case failed is in there. */
+  output: string;
 }
 
 function blindLine(failure: BlindCase): string {
   return failure.kind === "changed"
     ? `- ${failure.id} ("changed"): $ ${failure.command} still passes on the code before the change`
-    : `- ${failure.id} ("kept"): $ ${failure.command} fails on the code before the change`;
+    : `- ${failure.id} ("kept"): $ ${failure.command} fails on the code before the change\n${failure.output}`;
 }
 
 /**
@@ -2007,14 +2015,19 @@ async function withoutTheChange(
   context: Context,
   set: Setter,
   get: Getter,
-): Promise<{ summary: string; failing: BlindCase[] }> {
+): Promise<{ summary: string; failing: BlindCase[]; setAside: string[] }> {
   const { cases, plan } = get();
-  if (cases === null) return { summary: "", failing: [] };
-  if (spansWorkspace(context)) return { summary: translate("run.blindSkipped"), failing: [] };
+  if (cases === null) return { summary: "", failing: [], setAside: [] };
+  if (spansWorkspace(context)) return { summary: translate("run.blindSkipped"), failing: [], setAside: [] };
+  const declaredText = await caseTestsText(context);
+  const declared = parseCaseTests(declaredText);
+  const support = parseTestSupport(declaredText);
   const testFiles = new Set((plan?.tests ?? []).map((test) => test.file));
+  const belongsToTheTests = (path: string) =>
+    path.startsWith(".aime/") || testFiles.has(path) || supportsTheTests(path, support);
   const status = await invoke<GitStatus>("git_status", { root: context.workRoot });
   const change = status.files.flatMap((file): { path: string; state: HeldState }[] => {
-    if (file.path.startsWith(".aime/") || testFiles.has(file.path)) return [];
+    if (belongsToTheTests(file.path)) return [];
     const codes = `${file.staged}${file.unstaged}`;
     if (codes.includes("?") || codes.includes("A")) return [{ path: file.path, state: "added" }];
     if (codes.includes("R") && file.orig_path !== null) {
@@ -2025,9 +2038,8 @@ async function withoutTheChange(
     }
     return [{ path: file.path, state: codes.includes("D") ? "deleted" : "modified" }];
   });
-  if (change.length === 0) return { summary: "", failing: [] };
+  if (change.length === 0) return { summary: "", failing: [], setAside: [] };
 
-  const declared = await declaredCaseTests(context);
   const failing: BlindCase[] = [];
   note(set, "verify", translate("run.blindChecking", { files: change.length }));
   let interrupted: unknown = null;
@@ -2042,9 +2054,16 @@ async function withoutTheChange(
         folderUnder(context.workRoot, test.dir),
         SUITE_TIMEOUT_MS,
       );
-      const held = caseRunOf(readTestOutput(allOutput(outcome), outcome.code)).held;
-      if (one.kind === "changed" ? held : !held)
-        failing.push({ id: one.id, kind: one.kind, command: test.command });
+      const output = allOutput(outcome);
+      const held = caseRunOf(readTestOutput(output, outcome.code)).held;
+      if (one.kind === "changed" ? held : !held) {
+        failing.push({
+          id: one.id,
+          kind: one.kind,
+          command: test.command,
+          output: output.slice(-OWN_OUTPUT_LIMIT),
+        });
+      }
     }
   } catch (error: unknown) {
     interrupted = error;
@@ -2070,6 +2089,7 @@ async function withoutTheChange(
     summary:
       failing.length === 0 ? translate("run.blindHeld", { changed, kept: cases.cases.length - changed }) : "",
     failing,
+    setAside: change.map((file) => file.path),
   };
 }
 
@@ -2131,12 +2151,15 @@ async function runOwnTests(
 
 /** The commands the builder declared for each case; none when it declared nothing readable. */
 async function declaredCaseTests(context: Context): Promise<CaseTest[]> {
+  return parseCaseTests(await caseTestsText(context));
+}
+
+/** The builder's case-tests file as written; empty until it writes one, which declares nothing. */
+async function caseTestsText(context: Context): Promise<string> {
   try {
-    return parseCaseTests(
-      await invoke<string>("read_file", { path: caseTestsFileOf(context.workRoot, context.id) }),
-    );
+    return await invoke<string>("read_file", { path: caseTestsFileOf(context.workRoot, context.id) });
   } catch {
-    return [];
+    return "";
   }
 }
 
@@ -3867,6 +3890,11 @@ it. These tests cannot tell the change apart: a "changed" case's test that still
 change asserts nothing about it, and a "kept" case's test that fails on the old code is not testing the
 behaviour that was kept. Rewrite each test so it asserts exactly what its case's "then" says - never
 change the agreed case. Your change is back in place as you left it.`;
+
+/** Closes the blind-test prompt: what was set aside, and how to keep what the tests need. */
+const SET_ASIDE_FILES = `A "kept" test that failed only because a file it needs to run was set aside - the runner's
+config, a helper, a fixture - is not wrong: list that file under "support" in the case-tests file
+instead. These files were set aside:`;
 
 const OWN_TESTS_PROMPT = `Each agreed case's own test was run on its own, with the command you declared, and these
 did not pass - or ran no test at all. A case is proved only by its own test passing on its own.

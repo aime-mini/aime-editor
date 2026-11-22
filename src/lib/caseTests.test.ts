@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { caseRunOf, parseCaseTests, parseRerun, rerunVerdictOf, undeclaredCases } from "./caseTests";
+import {
+  caseRunOf,
+  parseCaseTests,
+  parseRerun,
+  parseTestSupport,
+  rerunVerdictOf,
+  supportsTheTests,
+  undeclaredCases,
+} from "./caseTests";
 
 const CASES = {
   cases: [
@@ -40,6 +48,32 @@ describe("parseCaseTests", () => {
       { case: "TC2", command: "node test.cjs", dir: "." },
     ]);
     expect(parseCaseTests("not json")).toEqual([]);
+  });
+});
+
+describe("parseTestSupport", () => {
+  it("reads the files the tests need, written the way git names them", () => {
+    const text = JSON.stringify({
+      tests: [],
+      support: ["./e2e/playwright.config.js", "e2e\\helpers\\", " package.json ", "", 7],
+    });
+    expect(parseTestSupport(text)).toEqual(["e2e/playwright.config.js", "e2e/helpers/", "package.json"]);
+    expect(parseTestSupport(JSON.stringify({ tests: [] }))).toEqual([]);
+    expect(parseTestSupport("not json")).toEqual([]);
+  });
+});
+
+describe("supportsTheTests", () => {
+  const support = ["e2e/playwright.config.js", "e2e/helpers/"];
+
+  it("keeps a named file and everything under a named folder", () => {
+    expect(supportsTheTests("e2e/playwright.config.js", support)).toBe(true);
+    expect(supportsTheTests("e2e/helpers/server.js", support)).toBe(true);
+  });
+
+  it("sets aside the rest of the change", () => {
+    expect(supportsTheTests("src/main.js", support)).toBe(false);
+    expect(supportsTheTests("e2e/helpers.js", support)).toBe(false);
   });
 });
 

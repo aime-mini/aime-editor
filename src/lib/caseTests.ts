@@ -55,6 +55,40 @@ export function parseCaseTests(text: string): CaseTest[] {
   });
 }
 
+/**
+ * The files besides the tests that the tests need to run at all - the
+ * runner's config, a shared helper, a fixture, the manifest that adds the
+ * runner - as the builder declared them under "support". They belong to the
+ * tests, not to the change, so the regression check keeps them in place while
+ * it sets the change aside: a browser runner without its config fails every
+ * test, and a "kept" case would look broken on code where it is not. A folder
+ * is named with a trailing "/". Paths are relative to the run's root, written
+ * the way git names them.
+ */
+export function parseTestSupport(text: string): string[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  const support = (parsed as { support?: unknown }).support;
+  if (!Array.isArray(support)) return [];
+  return support.flatMap((entry: unknown) => {
+    if (typeof entry !== "string") return [];
+    const path = entry
+      .trim()
+      .replace(/\\/g, "/")
+      .replace(/^(\.\/)+/, "");
+    return path === "" ? [] : [path];
+  });
+}
+
+/** Whether a changed path is one the tests need, by the declared support list. */
+export function supportsTheTests(path: string, support: readonly string[]): boolean {
+  return support.some((entry) => path === entry || (entry.endsWith("/") && path.startsWith(entry)));
+}
+
 /** The agreed cases no declared command runs. */
 export function undeclaredCases(cases: TestCases, declared: readonly CaseTest[]): string[] {
   return cases.cases.map((one) => one.id).filter((id) => !declared.some((test) => test.case === id));
@@ -81,9 +115,13 @@ export function caseRunOf(report: TestReport): CaseRun {
 export function declareCaseTestsRule(root: string, runId: string): string {
   return `Also write ${caseTestsFileOf(root, runId)}, naming for every case the command that runs ONLY that
 case's test - a file filter and a test-name filter in this project's own runner:
-{"tests": [{"case": "TC1", "command": "npx vitest run src/cart.test.ts -t \\"rounds to two places\\"", "dir": "."}]}
+{"tests": [{"case": "TC1", "command": "npx vitest run src/cart.test.ts -t \\"rounds to two places\\"", "dir": "."}],
+ "support": ["playwright.config.ts", "e2e/helpers/"]}
 Aime runs each command on its own and reads the runner's verdict; a case whose command runs no test, or
-fails, is not proved.`;
+fails, is not proved. Then it sets your change aside and runs them again on the code before it.
+"support" lists the files you added or changed that the tests need to run at all - the runner's config,
+shared helpers, fixtures, the manifest that adds the runner - with a trailing "/" for a folder; they stay
+in place while the change is set aside. Never list the code the cases test.`;
 }
 
 /**
