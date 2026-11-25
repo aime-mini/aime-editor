@@ -7,6 +7,7 @@ pub mod keys;
 pub mod left_running;
 pub mod next_run;
 pub mod ran_on;
+pub mod session_restore;
 
 use crate::program::Program;
 use adapter::{

@@ -59,7 +59,7 @@ pub async fn provider_ran_on(provider_id: String, session_id: String) -> Result<
 }
 
 /// Ids are joined into a path, so only the characters of a UUID are let in.
-fn is_session_id(id: &str) -> bool {
+pub(super) fn is_session_id(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
@@ -73,7 +73,7 @@ fn claude_ran_on(session_id: &str) -> io::Result<Option<RanOn>> {
 }
 
 /// `projects` in the folder Claude Code is told to use, or in `~/.claude`.
-fn claude_projects_dir() -> PathBuf {
+pub(super) fn claude_projects_dir() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
         .or_else(|| home_dir().map(|home| home.join(".claude")))
@@ -84,7 +84,7 @@ fn claude_projects_dir() -> PathBuf {
 /// The session's file, in whichever project folder holds it - the folder name
 /// is Claude Code's own spelling of the working directory, so it is found
 /// rather than rebuilt.
-fn claude_session_file(projects: &Path, session_id: &str) -> io::Result<Option<PathBuf>> {
+pub(super) fn claude_session_file(projects: &Path, session_id: &str) -> io::Result<Option<PathBuf>> {
     if !projects.is_dir() {
         return Ok(None);
     }

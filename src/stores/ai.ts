@@ -247,6 +247,17 @@ function endedMidTurn(messages: ChatMessage[]): boolean {
   return messages.at(-1)?.unfinished === true;
 }
 
+/**
+ * What was said in each message, its tool calls left out: what a CLI that
+ * deleted its own record of the session is given back (`ai_restore_session`).
+ */
+function spokenMessages(messages: ChatMessage[]): { role: ChatMessage["role"]; text: string }[] {
+  return messages.map((message) => ({
+    role: message.role,
+    text: message.parts.flatMap((part) => (part.kind === "text" ? [part.text] : [])).join("\n\n"),
+  }));
+}
+
 function titleOf(messages: ChatMessage[]): string {
   const firstUserText = messages.find((m) => m.role === "user")?.parts.find((p) => p.kind === "text");
   const title = firstUserText?.kind === "text" ? firstUserText.text.trim() : "";
@@ -1194,6 +1205,7 @@ export const useAi = create<AiState>((set, get) => {
       turnStartedAt = Date.now();
       costBeforeTurn = get().totalCostUsd;
       choiceThisTurn = { model: get().model, effort: get().effort };
+      const earlierMessages = get().messages;
       // On screen before anything is awaited: the checkpoint and the memory
       // below take a moment on a large project, and a message that appears
       // that moment after Enter reads as a slow app.
@@ -1227,11 +1239,20 @@ export const useAi = create<AiState>((set, get) => {
         sessionField: provider?.sessionField,
       });
       try {
+        const sessionId = get().sessionId;
+        if (sessionId !== null) {
+          await invoke<boolean>("ai_restore_session", {
+            providerId: get().providerId,
+            sessionId,
+            cwd,
+            messages: spokenMessages(earlierMessages),
+          });
+        }
         const runId = await invoke<string>("ai_send_prompt", {
           providerId: get().providerId,
           prompt: [context.view, memory, prompt].filter(Boolean).join("\n\n"),
           cwd,
-          sessionId: get().sessionId,
+          sessionId,
           options: {
             model: get().model || null,
             effort: get().effort || null,

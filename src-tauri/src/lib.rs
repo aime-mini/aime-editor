@@ -268,6 +268,7 @@ pub fn run() {
             providers::catalog::provider_models,
             providers::catalog::provider_light_model,
             providers::ran_on::provider_ran_on,
+            providers::session_restore::ai_restore_session,
             providers::next_run::provider_next_run,
             tasks::detect_tasks,
             exec::exec_run,
