@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { translate } from "../i18n";
 import { createEventParser, type EventParser } from "../lib/aiParsers";
+import { conversationReplay } from "../lib/conversationReplay";
 import { fingerprint } from "../lib/fingerprint";
 import { processNames } from "../lib/processNames";
 import type { Focus } from "../lib/knowledge";
@@ -147,6 +148,8 @@ export interface StoredSession {
 export interface TurnContext {
   view?: string | null;
   focus?: Focus;
+  /** The conversation so far, for a new session of a CLI that lost the old one. */
+  replay?: string;
 }
 
 /**
@@ -499,6 +502,21 @@ let viewHandedThisTurn: string | null = null;
 let runStoppedForQueue: string | null = null;
 /** The turn that ended last here, and its session; only its leftovers are followed by this store. */
 let lastEnded: { runId: string; localId: string } | null = null;
+/**
+ * A turn that resumed a session and has had no word from the AI yet. A CLI
+ * that no longer holds the session fails such a turn at once - Codex 0.146
+ * exits 1 with "no rollout found for thread id" and nothing on stdout - so it
+ * is sent once more, in a new session told the conversation so far.
+ */
+let unansweredResume: {
+  prompt: string;
+  cwd: string;
+  context: TurnContext;
+  sessionId: string;
+  earlier: ChatMessage[];
+} | null = null;
+/** The session a replayed turn stands in for, put back if the replay fails as well. */
+let sessionBeforeReplay: string | null = null;
 /** The choices the CLI has been asked about, answered or still answering, by `expectationKey`. */
 const askedExpectations = new Set<string>();
 
@@ -706,6 +724,9 @@ export const useAi = create<AiState>((set, get) => {
     if (ev.kind !== "message-delta" && ev.kind !== "tool-input") revealEverything();
     // Anything the AI says or does means the connection is back.
     if (ev.kind !== "retrying" && ev.kind !== "background" && get().retrying) set({ retrying: null });
+    if (ev.kind === "message-delta" || ev.kind === "tool-start" || ev.kind === "tool-call") {
+      unansweredResume = null;
+    }
     const activity = get().activity;
     if (activity !== null) {
       const next = activityAfter(activity, ev, Date.now());
@@ -814,6 +835,28 @@ export const useAi = create<AiState>((set, get) => {
     if (item === undefined) return;
     set((s) => ({ queued: s.queued.filter((queued) => queued.id !== id) }));
     if (item.withdrawing === "edit") useComposer.getState().prepend(item.text);
+  };
+
+  /**
+   * Sends the turn again in a new session, told what was said before. The
+   * failed attempt leaves the conversation: the prompt is asked again.
+   */
+  const replayInNewSession = (lost: NonNullable<typeof unansweredResume>) => {
+    sessionBeforeReplay = lost.sessionId;
+    set((s) => ({ sessionId: null, lastError: null, messages: s.messages.slice(0, -2) }));
+    const replay = conversationReplay(spokenMessages(lost.earlier));
+    void get().sendPrompt(lost.prompt, lost.cwd, { ...lost.context, replay });
+  };
+
+  /**
+   * Ends what a replay stood in for: a new session that worked holds the
+   * conversation now, and one that failed too gives the old one back, so a
+   * passing outage does not cost the chat its session.
+   */
+  const endReplay = (failed: boolean) => {
+    if (sessionBeforeReplay === null) return;
+    if (failed) set({ sessionId: sessionBeforeReplay });
+    sessionBeforeReplay = null;
   };
 
   /**
@@ -1006,6 +1049,13 @@ export const useAi = create<AiState>((set, get) => {
       // Stop ends a turn without an exit code and is not listened for here,
       // so anything but 0 is the CLI or the AI service giving up.
       const failed = payload.code !== 0;
+      const lost = failed ? unansweredResume : null;
+      unansweredResume = null;
+      endReplay(failed);
+      if (lost !== null) {
+        replayInNewSession(lost);
+        return;
+      }
       // What the CLI said about it ("API Error: Connection refused …") beats
       // its stderr, which beats a bare exit code.
       if (failed && get().lastError === null) {
@@ -1240,6 +1290,8 @@ export const useAi = create<AiState>((set, get) => {
       });
       try {
         const sessionId = get().sessionId;
+        unansweredResume =
+          sessionId === null ? null : { prompt, cwd, context, sessionId, earlier: earlierMessages };
         if (sessionId !== null) {
           await invoke<boolean>("ai_restore_session", {
             providerId: get().providerId,
@@ -1250,7 +1302,7 @@ export const useAi = create<AiState>((set, get) => {
         }
         const runId = await invoke<string>("ai_send_prompt", {
           providerId: get().providerId,
-          prompt: [context.view, memory, prompt].filter(Boolean).join("\n\n"),
+          prompt: [context.replay, context.view, memory, prompt].filter(Boolean).join("\n\n"),
           cwd,
           sessionId,
           options: {
@@ -1267,6 +1319,8 @@ export const useAi = create<AiState>((set, get) => {
           handOverNext();
         }
       } catch (e) {
+        unansweredResume = null;
+        endReplay(true);
         if (generation !== turnGeneration) return;
         set((s) => ({
           running: false,
