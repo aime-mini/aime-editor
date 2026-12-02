@@ -1791,6 +1791,7 @@ export const vi: Record<TranslationKey, string> = {
   "git.busy.reset": "Đang dịch nhánh về commit này…",
   "git.nothingToDescribe": "Không có gì để mô tả - cây làm việc này chưa có thay đổi nào chưa commit.",
   "git.clean": "Không có thay đổi.",
+  "git.dismissError": "Đóng",
   "git.diffLabel": "diff với HEAD",
   "git.diffSame": "chữ giống hệt HEAD",
   "git.diffSplit": "Hai cột",

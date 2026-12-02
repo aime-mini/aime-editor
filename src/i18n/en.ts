@@ -1804,6 +1804,7 @@ export const en = {
   "git.busy.reset": "Moving the branch…",
   "git.nothingToDescribe": "Nothing to describe - this working tree has no uncommitted change.",
   "git.clean": "No changes.",
+  "git.dismissError": "Dismiss",
   "git.diffLabel": "diff vs HEAD",
   "git.diffSame": "same text as HEAD",
   "git.diffSplit": "Side by side",

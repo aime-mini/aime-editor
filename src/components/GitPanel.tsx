@@ -1050,9 +1050,24 @@ export function GitPanel() {
           </div>
         </div>
 
+        {/* Bounded and scrolling: git can name a hundred files in one refusal,
+            and an unbounded box takes the height the change list needs. */}
         {git.lastError && (
-          <div className="rounded-lg border border-danger/40 bg-danger/10 px-2 py-1.5 text-[12px] break-words text-danger">
-            {git.lastError}
+          <div
+            role="alert"
+            className="flex items-start gap-1 rounded-lg border border-danger/40 bg-danger/10 py-1.5 pr-1 pl-2 text-[12px] text-danger"
+          >
+            <p className="max-h-24 min-w-0 flex-1 overflow-y-auto break-words whitespace-pre-wrap">
+              {git.lastError}
+            </p>
+            <button
+              onClick={git.dismissError}
+              title={t("git.dismissError")}
+              aria-label={t("git.dismissError")}
+              className="shrink-0 rounded p-0.5 hover:bg-danger/20"
+            >
+              <X size={12} />
+            </button>
           </div>
         )}
       </div>

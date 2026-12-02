@@ -115,6 +115,8 @@ interface GitState {
   /** What that operation is, named for the user; null when idle. */
   busyLabel: string | null;
   lastError: string | null;
+  /** Clears the error once read; the next operation would clear it too. */
+  dismissError: () => void;
   commitMessage: string;
   /** true = the next commit rewrites the last one (--amend). */
   amend: boolean;
@@ -655,6 +657,10 @@ export const useGit = create<GitState>((set, get) => {
 
     dismissReview: () => {
       set({ review: null });
+    },
+
+    dismissError: () => {
+      set({ lastError: null });
     },
 
     setCommitMessage: (message) => {
