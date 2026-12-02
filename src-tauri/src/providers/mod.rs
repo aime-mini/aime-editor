@@ -362,6 +362,7 @@ pub async fn ai_send_prompt(
     });
     prompt_can_travel(adapter.command(), &invocation)?;
     let mut cmd = cli_command(adapter.command(), &invocation.args);
+    cmd.envs(invocation.env.iter().map(|(variable, value)| (variable, value)));
     apply_api_key(&mut cmd, &app, adapter.as_ref(), &provider_id);
     cmd.current_dir(&cwd)
         .stdout(Stdio::piped())

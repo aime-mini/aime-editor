@@ -84,6 +84,8 @@ pub struct Invocation {
     /// it. False closes the pipe right after the prompt, which is what tells
     /// a one-prompt CLI the prompt is complete.
     pub keeps_input: bool,
+    /// Variables the CLI is started with, beside the environment Aime has.
+    pub env: Vec<(&'static str, String)>,
 }
 
 impl Invocation {
@@ -93,6 +95,7 @@ impl Invocation {
             args,
             stdin: Some(prompt.into()),
             keeps_input: false,
+            env: Vec::new(),
         }
     }
 
@@ -102,6 +105,7 @@ impl Invocation {
             args,
             stdin: None,
             keeps_input: false,
+            env: Vec::new(),
         }
     }
 
@@ -112,7 +116,15 @@ impl Invocation {
             args,
             stdin: Some(first_message.into()),
             keeps_input: true,
+            env: Vec::new(),
         }
+    }
+
+    /// Starts the CLI with `variable` set to `value`.
+    #[must_use]
+    pub fn with_env(mut self, variable: &'static str, value: impl Into<String>) -> Self {
+        self.env.push((variable, value.into()));
+        self
     }
 }
 

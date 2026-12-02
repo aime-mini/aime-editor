@@ -52,6 +52,31 @@ its output with Monitor or end your turn: you are told when it finishes and when
 you answer then. A message the user writes meanwhile is read at once: answer it before going back to the \
 task.";
 
+/// What the prompt above asks, enforced: a foreground command of the main
+/// agent still running after this long is moved to the background, where it
+/// runs on and reports its end, and the messages waiting are read at once.
+/// The AI does not always foresee how long a command takes - real turns on a
+/// large repository spent up to 8 minutes in a foreground lint while the user's
+/// messages waited. Measured on 2.1.332 (Haiku, a 45-second command, a message
+/// written 12 s in): read after 50 s without the variable; with it the command
+/// was moved at 10 s and the message read at once. 20 s is the bound the
+/// prompt names; the CLI itself takes no less than 2 s.
+const AUTO_BACKGROUND_VARIABLE: &str = "CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS";
+const AUTO_BACKGROUND_AFTER_MS: u64 = 20_000;
+
+/// How long the conversation stays in the prompt cache between two calls.
+/// The CLI keeps it an hour when signed in to a subscription but five minutes
+/// on an API key, and a person reading an answer before writing the next
+/// message is often away longer than that - each such message then wrote the
+/// whole conversation to the cache again. Measured on a real chat on 2.1.332
+/// (Opus, 300k-970k tokens of context, API key): 13.4M tokens written to the
+/// 5-minute cache in one day, most of them after pauses of 6-11 minutes.
+/// Replayed with an hour, the same calls cost 26% less that day and 14% less
+/// the next, output included; what the model is sent does not change. The
+/// variable governs the main conversation only, where those pauses happen.
+const PROMPT_CACHE_TTL_VARIABLE: &str = "CLAUDE_CODE_PROMPT_CACHE_TTL";
+const PROMPT_CACHE_TTL: &str = "1h";
+
 /// Everything Aime adds to the CLI's own system prompt for a chat turn, as one
 /// line with no double quotes: a CLI installed as a `.cmd` shim is run through
 /// `cmd /C` on Windows, which splits an argument at a double quote and ends the
@@ -216,6 +241,8 @@ impl Adapter for ClaudeAdapter {
             args.push(schema.json.into());
         }
         Invocation::conversing(args, user_message_line(req.prompt))
+            .with_env(AUTO_BACKGROUND_VARIABLE, AUTO_BACKGROUND_AFTER_MS.to_string())
+            .with_env(PROMPT_CACHE_TTL_VARIABLE, PROMPT_CACHE_TTL)
     }
 
     fn steer_line(&self, text: &str, id: &str) -> Option<String> {
@@ -378,7 +405,8 @@ impl Adapter for ClaudeAdapter {
 mod tests {
     use super::{
         build_args, Adapter, ApiKeyRoute, ClaudeAdapter, McpServerSpec, Permission, ToolSet, TurnRequest,
-        Value, SWITCH_REQUEST_PREFIX,
+        Value, AUTO_BACKGROUND_AFTER_MS, AUTO_BACKGROUND_VARIABLE, PROMPT_CACHE_TTL,
+        PROMPT_CACHE_TTL_VARIABLE, SWITCH_REQUEST_PREFIX,
     };
 
     #[test]
@@ -467,6 +495,16 @@ mod tests {
             schema: None,
         });
         assert!(call.keeps_input, "more messages may follow the prompt");
+        assert!(
+            call.env
+                .contains(&(AUTO_BACKGROUND_VARIABLE, AUTO_BACKGROUND_AFTER_MS.to_string())),
+            "a long foreground command must not hold the user's messages back"
+        );
+        assert!(
+            call.env
+                .contains(&(PROMPT_CACHE_TTL_VARIABLE, PROMPT_CACHE_TTL.to_string())),
+            "the conversation outlives a pause in the cache"
+        );
         let input_at = call
             .args
             .iter()
