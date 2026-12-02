@@ -235,6 +235,9 @@ const VERDICT_TONE = {
  */
 function ApiKeyRow({ route }: { route: ApiKeyRoute }) {
   const apiKeyConfigured = useAi((s) => s.apiKeyConfigured);
+  const apiKeyPaused = useAi((s) => s.apiKeyPaused);
+  const apiKeyVerdict = useAi((s) => s.apiKeyVerdict);
+  const pauseApiKey = useAi((s) => s.pauseApiKey);
   const loginCommand = useAi((s) => s.loginCommand);
   const setApiKey = useAi((s) => s.setApiKey);
   const [draft, setDraft] = useState("");
@@ -261,7 +264,13 @@ function ApiKeyRow({ route }: { route: ApiKeyRoute }) {
       });
   };
 
-  const stored = route.kind === "env" && apiKeyConfigured;
+  const stored = route.kind === "env" && (apiKeyConfigured || apiKeyPaused);
+  const pause = (paused: boolean) => {
+    setError(null);
+    pauseApiKey(paused).catch((err: unknown) => {
+      setError(String(err));
+    });
+  };
   const hint =
     route.kind === "env"
       ? t("settings.apiKeyHint", { env: route.variable })
@@ -272,9 +281,25 @@ function ApiKeyRow({ route }: { route: ApiKeyRoute }) {
       <Row label={t("settings.apiKey")} hint={hint}>
         {stored ? (
           <>
-            <span className="flex items-center gap-1 text-[11.5px] text-ok">
-              <Check size={12} /> {t("settings.apiKeySaved")}
-            </span>
+            {apiKeyVerdict === "rejected" ? (
+              <span className="text-[11.5px] text-danger">{t("settings.apiKeyRejected")}</span>
+            ) : apiKeyPaused ? (
+              <span className="text-[11.5px] text-muted">{t("settings.apiKeyPaused")}</span>
+            ) : (
+              <span className="flex items-center gap-1 text-[11.5px] text-ok">
+                <Check size={12} />{" "}
+                {t(apiKeyVerdict === "valid" ? "settings.apiKeyValid" : "settings.apiKeySaved")}
+              </span>
+            )}
+            <button
+              onClick={() => {
+                pause(!apiKeyPaused);
+              }}
+              title={t(apiKeyPaused ? "settings.apiKeyResumeHint" : "settings.apiKeyPauseHint")}
+              className="rounded-md border border-line px-2 py-1 text-[11.5px] text-muted hover:text-fg"
+            >
+              {t(apiKeyPaused ? "settings.apiKeyResume" : "settings.apiKeyPause")}
+            </button>
             <button
               onClick={() => {
                 submit("");

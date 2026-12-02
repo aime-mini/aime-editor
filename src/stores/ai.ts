@@ -112,9 +112,14 @@ interface ProviderHealth {
   version: string | null;
   signedIn: boolean | null;
   loginCommand: string;
-  /** An API key is configured in Aime for this provider. */
+  /** An API key is configured in Aime for this provider, and in use. */
   apiKey: boolean;
+  /** A key is stored but paused: the CLI runs on its own sign-in. */
+  apiKeyPaused: boolean;
 }
+
+/** What the key's own service said about it (Rust `KeyVerdict`). */
+export type KeyVerdict = "valid" | "rejected" | "unknown";
 
 /** One chat session, persisted per project (schema is owned here, Rust just stores JSON). */
 export interface StoredSession {
@@ -367,10 +372,18 @@ interface AiState {
   signedIn: boolean | null;
   /** Command that signs the user in, run in a terminal on request. */
   loginCommand: string;
-  /** Whether an API key is stored in Aime for the current provider. */
+  /** Whether an API key is stored in Aime for the current provider, and in use. */
   apiKeyConfigured: boolean;
+  /** Whether a key is stored but paused, so the CLI uses its own sign-in. */
+  apiKeyPaused: boolean;
+  /** What the key's service last said about it; null until asked, or with no key. */
+  apiKeyVerdict: KeyVerdict | null;
   /** Stores an API key for the current provider; "" clears it. Write-only. */
   setApiKey: (key: string) => Promise<ApiKeyOutcome>;
+  /** Pauses the stored key, or puts it back in use; the next turn starts with the choice. */
+  pauseApiKey: (paused: boolean) => Promise<void>;
+  /** Asks the key's service whether it still accepts the stored key. */
+  checkApiKey: () => Promise<void>;
   checkHealth: () => Promise<void>;
   /** Asks the installed CLI which models it offers right now. */
   loadModels: (providerId: string) => Promise<void>;
@@ -555,12 +568,28 @@ let revealHandle: number | null = null;
 let signInPollId: number | null = null;
 /** Whether the `providers.json` listener is up; it is registered once. */
 let providersWatched = false;
+/** The timer that asks again, while the app stays open, whether the stored key is still accepted. */
+let apiKeyWatchId: number | null = null;
+/**
+ * How often a stored key is checked while the app stays open. Keys expire on
+ * a date, not mid-turn, so a few times a day finds one before it fails a turn.
+ */
+const API_KEY_CHECK_MS = 4 * 60 * 60 * 1000;
 
 function stopSignInWatch(): void {
   if (signInPollId !== null) {
     window.clearInterval(signInPollId);
     signInPollId = null;
   }
+}
+
+/** Starts the timer that keeps asking whether the stored key is still accepted; one is enough. */
+function watchApiKey(): void {
+  if (apiKeyWatchId !== null) return;
+  apiKeyWatchId = window.setInterval(() => {
+    const { apiKeyConfigured, apiKeyPaused, checkApiKey } = useAi.getState();
+    if (apiKeyConfigured || apiKeyPaused) void checkApiKey();
+  }, API_KEY_CHECK_MS);
 }
 
 export const useAi = create<AiState>((set, get) => {
@@ -827,17 +856,6 @@ export const useAi = create<AiState>((set, get) => {
   };
 
   /**
-   * Takes a message out of the queue for good. One taken back to be edited
-   * goes back to the composer, ahead of whatever is being written there.
-   */
-  const dropFromQueue = (id: string) => {
-    const item = get().queued.find((queued) => queued.id === id);
-    if (item === undefined) return;
-    set((s) => ({ queued: s.queued.filter((queued) => queued.id !== id) }));
-    if (item.withdrawing === "edit") useComposer.getState().prepend(item.text);
-  };
-
-  /**
    * Sends the turn again in a new session, told what was said before. The
    * failed attempt leaves the conversation: the prompt is asked again.
    */
@@ -857,6 +875,17 @@ export const useAi = create<AiState>((set, get) => {
     if (sessionBeforeReplay === null) return;
     if (failed) set({ sessionId: sessionBeforeReplay });
     sessionBeforeReplay = null;
+  };
+
+  /**
+   * Takes a message out of the queue for good. One taken back to be edited
+   * goes back to the composer, ahead of whatever is being written there.
+   */
+  const dropFromQueue = (id: string) => {
+    const item = get().queued.find((queued) => queued.id === id);
+    if (item === undefined) return;
+    set((s) => ({ queued: s.queued.filter((queued) => queued.id !== id) }));
+    if (item.withdrawing === "edit") useComposer.getState().prepend(item.text);
   };
 
   /**
@@ -1106,6 +1135,8 @@ export const useAi = create<AiState>((set, get) => {
     signedIn: null,
     loginCommand: "",
     apiKeyConfigured: false,
+    apiKeyPaused: false,
+    apiKeyVerdict: null,
     sessionUsage: EMPTY_USAGE,
     history: [],
     projectRoot: null,
@@ -1179,7 +1210,11 @@ export const useAi = create<AiState>((set, get) => {
           signedIn: health.signedIn,
           loginCommand: health.loginCommand,
           apiKeyConfigured: health.apiKey,
+          apiKeyPaused: health.apiKeyPaused,
         });
+        if (health.apiKey || health.apiKeyPaused) void get().checkApiKey();
+        else set({ apiKeyVerdict: null });
+        watchApiKey();
         if (health.signedIn === true) stopSignInWatch();
         // The CLI is there: it is the one source of what it can run today.
         if (health.installed) void get().loadModels(probed);
@@ -1463,6 +1498,8 @@ export const useAi = create<AiState>((set, get) => {
         providerHealth: "unknown",
         signedIn: null,
         apiKeyConfigured: false,
+        apiKeyPaused: false,
+        apiKeyVerdict: null,
       });
     },
 
@@ -1473,6 +1510,21 @@ export const useAi = create<AiState>((set, get) => {
       const outcome = await invoke<ApiKeyOutcome>("provider_set_api_key", { providerId, key });
       await get().checkHealth();
       return outcome;
+    },
+
+    pauseApiKey: async (paused) => {
+      await invoke("provider_pause_api_key", { providerId: get().providerId, paused });
+      await get().checkHealth();
+    },
+
+    checkApiKey: async () => {
+      const asked = get().providerId;
+      try {
+        const verdict = await invoke<KeyVerdict>("provider_check_api_key", { providerId: asked });
+        if (get().providerId === asked) set({ apiKeyVerdict: verdict });
+      } catch (err: unknown) {
+        console.warn(`the API key of ${asked} could not be checked:`, err);
+      }
     },
 
     setModel: (model) => {

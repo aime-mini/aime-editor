@@ -184,6 +184,8 @@ pub fn run() {
             providers::ai_oneshot,
             providers::provider_health,
             providers::provider_set_api_key,
+            providers::provider_pause_api_key,
+            providers::key_check::provider_check_api_key,
             providers::list_providers,
             providers::background_turns_allowed,
             providers::providers_reload,

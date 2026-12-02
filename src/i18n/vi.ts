@@ -94,6 +94,9 @@ export const vi: Record<TranslationKey, string> = {
   "ai.signInRequired": "{provider} đã cài nhưng chưa đăng nhập.",
   "ai.signInRecheck": "Kiểm tra lại",
   "ai.useApiKey": "Dùng API key thay thế",
+  "ai.apiKeyRejected":
+    "API key của {provider} bị dịch vụ từ chối - có thể đã hết hạn. Thay key, hoặc chuyển sang đăng nhập, trong Settings.",
+  "ai.apiKeySettings": "Mở Settings",
   "ai.model": "Model",
   "ai.effort": "Mức suy luận",
   "ai.permission.full": "Quyền: TOÀN QUYỀN - AI chạy mọi tool không hỏi. Bấm để chuyển mức an toàn hơn.",
@@ -702,6 +705,13 @@ export const vi: Record<TranslationKey, string> = {
     "Thao tác này đăng xuất tài khoản CLI đang dùng và đăng nhập lại bằng key này. Bấm lần nữa để tiếp tục.",
   "settings.apiKeySaved": "Đã lưu",
   "settings.apiKeyClear": "Xoá",
+  "settings.apiKeyValid": "Đã lưu, còn hợp lệ",
+  "settings.apiKeyRejected": "Bị dịch vụ từ chối - đã hết hạn hoặc bị thu hồi",
+  "settings.apiKeyPaused": "Tạm dừng - CLI dùng đăng nhập của nó",
+  "settings.apiKeyPause": "Dùng đăng nhập",
+  "settings.apiKeyPauseHint": "Giữ key, chạy CLI bằng đăng nhập của nó (subscription) từ tin nhắn kế tiếp",
+  "settings.apiKeyResume": "Dùng key",
+  "settings.apiKeyResumeHint": "Chạy CLI bằng key này lại từ tin nhắn kế tiếp",
   "settings.addProvider": "Thêm AI CLI",
   "settings.addProviderHint":
     "Gõ tên bất kỳ AI CLI chạy headless nào, agent sẽ tự tìm cách điều khiển nó - đọc help của chính CLI đó, chạy thử một lần rồi ghi cấu hình. Xong là nó hiện ngay ở danh sách trên, không cần khởi động lại.",

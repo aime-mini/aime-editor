@@ -3,6 +3,7 @@ pub mod catalog;
 pub mod claude;
 pub mod codex;
 pub mod generic;
+pub mod key_check;
 pub mod keys;
 pub mod left_running;
 pub mod next_run;
@@ -787,9 +788,12 @@ pub struct ProviderHealth {
     pub signed_in: Option<bool>,
     /// Command that signs the user in, offered as a one-click terminal action.
     pub login_command: String,
-    /// True when Aime holds a key for this provider (the `Env` route). A CLI
-    /// that stores its own key reports that through `signed_in` instead.
+    /// True when Aime holds a key for this provider (the `Env` route) and
+    /// hands it to the CLI. A CLI that stores its own key reports that through
+    /// `signed_in` instead.
     pub api_key: bool,
+    /// True when a key is stored but paused: the CLI runs on its own sign-in.
+    pub api_key_paused: bool,
 }
 
 /// Availability + sign-in probe (`<cli> --version`, then the adapter's auth
@@ -800,6 +804,7 @@ pub async fn provider_health(app: AppHandle, provider_id: String) -> Result<Prov
     let adapter = adapter_for(&provider_id)?;
     let login_command = adapter.login_command();
     let api_key = api_key_configured(&app, adapter.as_ref(), &provider_id);
+    let api_key_paused = config_dir(&app).is_ok_and(|dir| keys::api_key_paused(&dir, &provider_id));
 
     let version = match cli_command(adapter.command(), ["--version"]).output().await {
         Ok(output) if output.status.success() => {
@@ -815,6 +820,7 @@ pub async fn provider_health(app: AppHandle, provider_id: String) -> Result<Prov
             signed_in: None,
             login_command,
             api_key,
+            api_key_paused,
         });
     }
 
@@ -835,7 +841,16 @@ pub async fn provider_health(app: AppHandle, provider_id: String) -> Result<Prov
         signed_in,
         login_command,
         api_key,
+        api_key_paused,
     })
+}
+
+/// Pauses the provider's stored key, so the CLI runs on its own sign-in, or
+/// puts it back in use. The next run of the CLI starts with the choice; one
+/// already running keeps the environment it was started with.
+#[tauri::command]
+pub fn provider_pause_api_key(app: AppHandle, provider_id: String, paused: bool) -> Result<(), String> {
+    keys::set_api_key_paused(&config_dir(&app)?, &provider_id, paused)
 }
 
 /// What Aime can honestly say about a key it has just accepted.

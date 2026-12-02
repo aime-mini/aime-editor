@@ -113,7 +113,7 @@ const EN: HelpTopic[] = [
     id: "ai-provider",
     section: "AI",
     title: "Choose the AI CLI & sign in",
-    body: "The first chip in the AI panel header picks the AI CLI; switching starts a new session. The key button next to it signs in with the CLI's own login in a terminal tab. If a sign-in expires, press Sign in again, then Continue. To use an API key instead, go to Settings > AI > API key; the key stays on this machine (for Codex it replaces the signed-in account, so Aime asks first).",
+    body: "The first chip in the AI panel header picks the AI CLI; switching starts a new session. The key button next to it signs in with the CLI's own login in a terminal tab. If a sign-in expires, press Sign in again, then Continue. To use an API key instead, go to Settings > AI > API key; the key stays on this machine (for Codex it replaces the signed-in account, so Aime asks first). Use sign-in keeps the key but runs on your login until you press Use key; Aime warns when the service rejects a key.",
     keywords:
       "provider switch codex claude login sign in key account api key anthropic token expired sign in again relogin 401",
   },
@@ -515,7 +515,7 @@ const VI: HelpTopic[] = [
     id: "ai-provider",
     section: "AI",
     title: "Chọn AI CLI & đăng nhập",
-    body: "Chip đầu tiên trên đầu panel AI để chọn AI CLI; đổi CLI là bắt đầu phiên mới. Nút chìa khoá bên cạnh đăng nhập bằng lệnh login của chính CLI trong một tab terminal. Phiên đăng nhập hết hạn thì bấm Đăng nhập lại, rồi Tiếp tục. Muốn dùng API key thì vào Cài đặt > AI > API key; key chỉ lưu trên máy này (với Codex, key sẽ thay tài khoản đang đăng nhập nên Aime hỏi trước).",
+    body: "Chip đầu tiên trên đầu panel AI để chọn AI CLI; đổi CLI là bắt đầu phiên mới. Nút chìa khoá bên cạnh đăng nhập bằng lệnh login của chính CLI trong một tab terminal. Phiên đăng nhập hết hạn thì bấm Đăng nhập lại, rồi Tiếp tục. Muốn dùng API key thì vào Cài đặt > AI > API key; key chỉ lưu trên máy này (với Codex, key sẽ thay tài khoản đang đăng nhập nên Aime hỏi trước). Dùng đăng nhập giữ key nhưng chạy bằng tài khoản đăng nhập tới khi bấm Dùng key; Aime báo khi dịch vụ từ chối key.",
     keywords: "provider đổi codex claude đăng nhập login chìa khóa tài khoản api key anthropic token",
   },
   {

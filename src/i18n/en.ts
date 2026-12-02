@@ -92,6 +92,9 @@ export const en = {
   "ai.signInRequired": "{provider} is installed but not signed in yet.",
   "ai.signInRecheck": "Check again",
   "ai.useApiKey": "Use an API key instead",
+  "ai.apiKeyRejected":
+    "The {provider} API key was rejected by its service - it may have expired. Replace it, or switch to sign-in, in Settings.",
+  "ai.apiKeySettings": "Open settings",
   "ai.model": "Model",
   "ai.effort": "Reasoning effort",
   "ai.permission.full": "Permissions: FULL - the AI runs every tool unprompted. Click for a safer level.",
@@ -704,6 +707,14 @@ export const en = {
     "This signs the CLI out of its current account and signs it in with this key instead. Click again to go ahead.",
   "settings.apiKeySaved": "Saved",
   "settings.apiKeyClear": "Remove",
+  "settings.apiKeyValid": "Saved, accepted",
+  "settings.apiKeyRejected": "Rejected by the service - expired or revoked",
+  "settings.apiKeyPaused": "Paused - the CLI uses its own sign-in",
+  "settings.apiKeyPause": "Use sign-in",
+  "settings.apiKeyPauseHint":
+    "Keep the key, and run the CLI on its own sign-in (a subscription) from the next message",
+  "settings.apiKeyResume": "Use key",
+  "settings.apiKeyResumeHint": "Run the CLI on this key again from the next message",
   "settings.addProvider": "Add an AI CLI",
   "settings.addProviderHint":
     "Name any headless AI CLI and the agent works out how to drive it - it reads that CLI's own help, tries it once and writes the entry. It appears in the list above without a restart.",

@@ -512,6 +512,8 @@ export function AiPanel() {
     stopFollowing,
     providerHealth,
     signedIn,
+    apiKeyConfigured,
+    apiKeyVerdict,
     checkHealth,
     providers,
     loadProviders,
@@ -622,6 +624,8 @@ export function AiPanel() {
   }, [signedInConfirmed]);
 
   const signInNeeded = signedIn === false;
+  /** The key the turns run on was refused by its own service: expired, most often. */
+  const keyRejected = apiKeyConfigured && apiKeyVerdict === "rejected";
   const inputEnabled = rootPath !== null && providerHealth !== "missing" && !signInNeeded;
   /**
    * Signed in, the key answers with a confirmation instead of a new sign-in -
@@ -999,7 +1003,10 @@ export function AiPanel() {
              * these holds, and the reason has to be where the user is looking - a
              * notice at the top of a long conversation is never seen.
              */}
-            {(providerHealth === "missing" || signInNeeded || (signedInConfirmed && signedIn === true)) && (
+            {(providerHealth === "missing" ||
+              signInNeeded ||
+              keyRejected ||
+              (signedInConfirmed && signedIn === true)) && (
               <div role="status" className="flex flex-col gap-2 border-t border-line p-3">
                 {providerHealth === "missing" && (
                   <ProviderNotice
@@ -1029,6 +1036,21 @@ export function AiPanel() {
                         <KeyRound size={12} /> {t("ai.signInAgain")}
                       </button>
                     )}
+                  </ProviderNotice>
+                )}
+                {keyRejected && (
+                  <ProviderNotice
+                    tone="danger"
+                    message={t("ai.apiKeyRejected", { provider: capabilities.displayName })}
+                  >
+                    <button
+                      onClick={() => {
+                        useLayout.getState().setSettingsOpen(true);
+                      }}
+                      className="flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1 text-[12px] text-muted hover:text-fg"
+                    >
+                      <KeyRound size={12} /> {t("ai.apiKeySettings")}
+                    </button>
                   </ProviderNotice>
                 )}
                 {signInNeeded && (
