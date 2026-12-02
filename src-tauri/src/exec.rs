@@ -276,6 +276,7 @@ where
 {
     let started = Instant::now();
     lead_own_group(&mut command);
+    crate::owned_processes::mark(&mut command);
     let mut child = command
         .current_dir(cwd)
         .stdin(Stdio::null())

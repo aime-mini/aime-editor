@@ -120,6 +120,7 @@ where
     };
     #[cfg(target_os = "windows")]
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    crate::owned_processes::mark(&mut cmd);
     cmd
 }
 

@@ -21,6 +21,7 @@ mod mcp;
 mod memory;
 mod memory_mirror;
 mod net;
+mod owned_processes;
 mod page_preview;
 mod page_probe;
 mod pasted;
@@ -329,6 +330,11 @@ pub fn run() {
             plugins::plugins_folder,
             workspaces::open_new_window,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                owned_processes::end_all();
+            }
+        });
 }
