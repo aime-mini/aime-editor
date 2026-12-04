@@ -1,3 +1,5 @@
+use std::ffi::OsStr;
+
 use serde_json::{json, Value};
 
 use super::adapter::{
@@ -76,6 +78,25 @@ const AUTO_BACKGROUND_AFTER_MS: u64 = 20_000;
 /// variable governs the main conversation only, where those pauses happen.
 const PROMPT_CACHE_TTL_VARIABLE: &str = "CLAUDE_CODE_PROMPT_CACHE_TTL";
 const PROMPT_CACHE_TTL: &str = "1h";
+
+/// Where the CLI summarises a conversation to make room. Read from the 2.1.336
+/// binary and confirmed with `/autocompact`: the variable outranks the
+/// `autoCompactWindow` of a model in `settings.json`, so it governs the
+/// conversations Aime starts and leaves a `claude` typed in a terminal on its
+/// own settings. A conversation that is allowed to grow to the model's full
+/// window is resent to the model on every turn, so most of what it costs is
+/// the history; 400k keeps a long chat well clear of that while leaving room
+/// above the ~215k a conversation carries on its first turn after a compaction,
+/// which a lower window would compact again at once. A window the user
+/// exported themselves is theirs, and is not replaced.
+const AUTO_COMPACT_VARIABLE: &str = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
+const AUTO_COMPACT_WINDOW: &str = "400k";
+
+/// The window Aime sets for a chat turn: none when the environment Aime runs
+/// in already names one.
+fn auto_compact_window(inherited: Option<&OsStr>) -> Option<&'static str> {
+    inherited.is_none().then_some(AUTO_COMPACT_WINDOW)
+}
 
 /// Everything Aime adds to the CLI's own system prompt for a chat turn, as one
 /// line with no double quotes: a CLI installed as a `.cmd` shim is run through
@@ -240,9 +261,13 @@ impl Adapter for ClaudeAdapter {
             args.push("--json-schema".into());
             args.push(schema.json.into());
         }
-        Invocation::conversing(args, user_message_line(req.prompt))
+        let invocation = Invocation::conversing(args, user_message_line(req.prompt))
             .with_env(AUTO_BACKGROUND_VARIABLE, AUTO_BACKGROUND_AFTER_MS.to_string())
-            .with_env(PROMPT_CACHE_TTL_VARIABLE, PROMPT_CACHE_TTL)
+            .with_env(PROMPT_CACHE_TTL_VARIABLE, PROMPT_CACHE_TTL);
+        match auto_compact_window(std::env::var_os(AUTO_COMPACT_VARIABLE).as_deref()) {
+            Some(window) => invocation.with_env(AUTO_COMPACT_VARIABLE, window),
+            None => invocation,
+        }
     }
 
     fn steer_line(&self, text: &str, id: &str) -> Option<String> {
@@ -403,10 +428,12 @@ impl Adapter for ClaudeAdapter {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
+
     use super::{
-        build_args, Adapter, ApiKeyRoute, ClaudeAdapter, McpServerSpec, Permission, ToolSet, TurnRequest,
-        Value, AUTO_BACKGROUND_AFTER_MS, AUTO_BACKGROUND_VARIABLE, PROMPT_CACHE_TTL,
-        PROMPT_CACHE_TTL_VARIABLE, SWITCH_REQUEST_PREFIX,
+        auto_compact_window, build_args, Adapter, ApiKeyRoute, ClaudeAdapter, McpServerSpec, Permission,
+        ToolSet, TurnRequest, Value, AUTO_BACKGROUND_AFTER_MS, AUTO_BACKGROUND_VARIABLE, AUTO_COMPACT_WINDOW,
+        PROMPT_CACHE_TTL, PROMPT_CACHE_TTL_VARIABLE, SWITCH_REQUEST_PREFIX,
     };
 
     #[test]
@@ -718,5 +745,11 @@ mod tests {
         assert_eq!(ClaudeAdapter.probe_sees_api_key(without), Some(false));
         // Not JSON at all: the CLI told us nothing, so Aime claims nothing.
         assert_eq!(ClaudeAdapter.probe_sees_api_key("command not found"), None);
+    }
+
+    #[test]
+    fn aime_sets_the_compact_window_unless_the_environment_already_names_one() {
+        assert_eq!(auto_compact_window(None), Some(AUTO_COMPACT_WINDOW));
+        assert_eq!(auto_compact_window(Some(OsStr::new("600k"))), None);
     }
 }
