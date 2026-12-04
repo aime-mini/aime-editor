@@ -285,10 +285,11 @@ job you leave running is followed by no one, and the CLI may stop it as it exits
 command you start within this turn, however long it takes, and report its result before you stop - \
 never end with a promise to report later.";
 
-pub const MEMORY_PROMPT: &str ="This project keeps its memory in .aime/memory/, one fact per file. \
-Aime hands you the index of every memory in an <aime_memory> block - at the start of a conversation, \
-and again whenever a memory changed; a turn without the block means the index you already have still \
-holds. Open the memories that bear on the request before you act. Write a memory, without being asked, when the user states a \
+pub const MEMORY_PROMPT: &str = "This project keeps its memory in .aime/memory/, one fact per file. \
+Aime hands you the index of every memory in an <aime_memory> block at the start of a conversation and \
+after a compaction; afterwards a turn carries only the lines that changed, in an <aime_memory_changes> \
+block, and a turn without either means the index you already have still holds. Open the memories \
+that bear on the request before you act. Write a memory, without being asked, when the user states a \
 decision or a preference, and when the user corrects you - a correction is a decision (kind: \
 decision); when you learn how this codebase does something (convention), what a folder or module \
 is for, where it starts and what it depends on (structure), when you hit a trap or fix a bug whose \

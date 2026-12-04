@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  handOff,
   memoryBlock,
+  memoryIndex,
   nameFor,
   parseMemory,
   renderMemory,
@@ -83,11 +85,10 @@ describe("what a conversation is handed", () => {
 
   it("is every memory, one line each, so the AI picks by meaning rather than Aime by words", () => {
     const block = memoryBlock([decision, cents, tokens], [], untouched) ?? "";
-    expect(block).toContain("## /\n- decision `no-installs` - Aime never makes the user install");
-    expect(block).toContain(
-      "## src/cart\n- convention `cart-cents` - Prices are integer cents, never floats",
-    );
-    expect(block).toContain("## src/auth\n- convention `auth-tokens`");
+    expect(block).toContain("- decision `no-installs` (/) - Aime never makes the user install");
+    expect(block).toContain("- convention `cart-cents` (src/cart) - Prices are integer cents, never floats");
+    expect(block).toContain("- convention `auth-tokens` (src/auth)");
+    expect(block).not.toContain("by folder");
   });
 
   it("is nothing for a project that remembers nothing yet", () => {
@@ -113,37 +114,89 @@ describe("what a conversation is handed", () => {
   });
 
   describe("past what a turn should carry", () => {
+    /** A summary as long as the ones measured on a large project, about 350 characters a line. */
+    const long = "x".repeat(320);
     const many = Array.from({ length: 300 }, (_, index) =>
-      memory({ name: `m${String(index)}`, scope: ["src/cart", "src/auth", "docs"][index % 3] }),
+      memory({
+        name: `m${String(index)}`,
+        scope: ["src/cart", "src/auth", "docs"][index % 3],
+        summary: long,
+        updated: `2026-09-${String(10 + (index % 20))}`,
+      }),
     );
+    const listedNames = (block: string) =>
+      block
+        .split("\n")
+        .filter((line) => /^- \w+ `/.test(line))
+        .map((line) => /`([^`]+)`/.exec(line)?.[1]);
 
-    it("opens the whole project and the folders in view, and pages the rest", () => {
+    it("stays within its ceiling, and every memory is on a page it names", () => {
       const block = memoryBlock([decision, ...many], ["src/cart/totals.ts"], untouched) ?? "";
-      expect(block).toContain("- decision `no-installs`");
-      expect(block).toContain("## src/cart\n");
-      expect(block).not.toContain("## src/auth\n");
-      expect(block).toContain("- src/auth: 100 · .aime/memory/index/src_auth.md");
-      expect(block).toContain("- docs: 100 · .aime/memory/index/docs.md");
+      expect(block.length).toBeLessThan(42_000);
+      expect(block).toContain("## Every memory, by folder");
+      expect(block).toContain("- src/auth and its subfolders: 100 · .aime/memory/index/src_auth.md");
+      expect(block).toContain("- docs and its subfolders: 100 · .aime/memory/index/docs.md");
     });
 
-    it("caps what it opens, keeps every decision, and sends the rest to the folder's page", () => {
-      const project = Array.from({ length: 260 }, (_, index) =>
-        memory({
-          name: `p${String(index)}`,
-          kind: index % 20 === 0 ? "decision" : "convention",
-          updated: index % 2 === 0 ? "2026-09-01" : "2026-08-01",
-        }),
+    it("lists the user's decisions, then work in progress, then the folders in view", () => {
+      const work = memory({ name: "half-done", kind: "work", scope: "docs", updated: "2026-01-01" });
+      const names = listedNames(
+        memoryBlock([...many, work, decision], ["src/cart/totals.ts"], untouched) ?? "",
       );
-      const block = memoryBlock([...project, cents], ["src/cart/totals.ts"], untouched) ?? "";
-      const lines = block.split("\n").filter((line) => line.startsWith("- "));
-      expect(lines.filter((line) => line.startsWith("- decision"))).toHaveLength(13);
-      expect(lines.filter((line) => /^- (decision|convention) `/.test(line))).toHaveLength(200);
-      expect(block).toContain("- … 61 more in this folder · .aime/memory/index/_root.md");
-      expect(block).toContain("## src/cart\n- convention `cart-cents`");
-      // The newest of the rest are the ones kept.
-      expect(block).toContain("`p2`");
-      expect(block).not.toContain("`p259`");
+      expect(names).toContain("no-installs");
+      expect(names).toContain("half-done");
+      const cart = many.filter((held) => held.scope === "src/cart").map((held) => held.name);
+      const auth = many.filter((held) => held.scope === "src/auth").map((held) => held.name);
+      expect(names.filter((name) => cart.includes(name ?? ""))).toHaveLength(100);
+      expect(names.filter((name) => auth.includes(name ?? "")).length).toBeLessThan(100);
     });
+
+    it("splits a folder too large for one page into a page per subfolder", () => {
+      const nested = Array.from({ length: 200 }, (_, index) =>
+        memory({ name: `n${String(index)}`, scope: index % 2 === 0 ? "src/a" : "src/b", summary: long }),
+      );
+      const pages = renderPages([memory({ name: "top", scope: "src", summary: long }), ...nested]);
+      expect(pages.map((page) => page.path)).toEqual([
+        ".aime/memory/index/src.md",
+        ".aime/memory/index/src_a.md",
+        ".aime/memory/index/src_b.md",
+      ]);
+      expect(pages[0].content).toContain("# Memories for src itself\n");
+      expect(pages[1].content).toContain("# Memories for src/a and its subfolders\n");
+    });
+  });
+});
+
+describe("what a resumed conversation is handed", () => {
+  const a = memory({ name: "a", summary: "first" });
+  const b = memory({ name: "b", scope: "src", summary: "second" });
+  const indexOf = (memories: Memory[]) => memoryIndex(memories, [], untouched);
+
+  it("is the whole index the first time", () => {
+    const { block, handed } = handOff(indexOf([a, b]), null);
+    expect(block).toContain("<aime_memory>");
+    expect(block).toContain("`a` (/) - first");
+    expect(Object.keys(handed ?? {})).toEqual(["memory:a", "memory:b"]);
+  });
+
+  it("is nothing while the index is unchanged", () => {
+    const first = handOff(indexOf([a, b]), null);
+    expect(handOff(indexOf([a, b]), first.handed).block).toBeNull();
+  });
+
+  it("is only the lines that changed, and the names that left", () => {
+    const first = handOff(indexOf([a, b]), null);
+    const c = memory({ name: "c", summary: "third" });
+    const { block } = handOff(indexOf([{ ...a, summary: "first, corrected" }, c]), first.handed);
+    expect(block).toContain("<aime_memory_changes>");
+    expect(block).toContain("`a` (/) - first, corrected");
+    expect(block).toContain("`c` (/) - third");
+    expect(block).not.toContain("`b` (src) - second");
+    expect(block).toContain("No longer listed - deleted, or now only on its folder's page: `b`");
+  });
+
+  it("is nothing, and holds nothing, once the project remembers nothing", () => {
+    expect(handOff(null, { "memory:a": "0" })).toEqual({ block: null, handed: null });
   });
 });
 
@@ -153,17 +206,18 @@ describe("the pages of a large index", () => {
   });
 
   it("are one per folder past the ceiling, every memory of the folder on it", () => {
+    const long = "x".repeat(320);
     const many = Array.from({ length: 250 }, (_, index) =>
-      memory({ name: `m${String(index)}`, scope: index % 2 === 0 ? "src/cart" : "/" }),
+      memory({ name: `m${String(index)}`, scope: index % 2 === 0 ? "src/cart" : "/", summary: long }),
     );
     const pages = renderPages(many);
     expect(pages.map((page) => page.path)).toEqual([
       ".aime/memory/index/_root.md",
       ".aime/memory/index/src_cart.md",
     ]);
-    expect(pages[0].content).toContain("# Memories for /\n");
-    expect(pages[0].content).toContain("- convention `m1`");
-    expect(pages[1].content).toContain("- convention `m0`");
+    expect(pages[0].content).toContain("# Memories for / itself\n");
+    expect(pages[0].content).toContain("- convention `m1` (/)");
+    expect(pages[1].content).toContain("- convention `m0` (src/cart)");
   });
 
   it("is a tree with the whole project at its root", () => {

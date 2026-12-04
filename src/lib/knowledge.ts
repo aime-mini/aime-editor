@@ -23,6 +23,8 @@
  * Pure: reading the files is `knowledgeStore.ts`.
  */
 
+import { fingerprint } from "./fingerprint";
+
 export const MEMORY_DIR = ".aime/memory";
 
 export type MemoryKind = "decision" | "convention" | "structure" | "pitfall" | "work";
@@ -60,13 +62,18 @@ export interface Evidence {
 }
 
 /**
- * Index lines a turn carries whole. About five thousand tokens at the most -
- * a fraction of any provider's context - and past it the index goes by folder.
- * The same ceiling holds for the part of a large index that is opened: the
- * whole project's lines plus the folders in view could otherwise outgrow the
- * small index they replace.
+ * Characters of index lines a turn carries whole: about ten thousand tokens,
+ * a fraction of any provider's context. A ceiling by characters rather than
+ * by lines, because summaries run long: two hundred lines measured 71k
+ * characters on a large project. Past it the index goes by folder.
  */
-const INDEX_LINES = 200;
+const INDEX_CHARS = 40_000;
+
+/**
+ * Memories a page of a large index holds before its folder is split into a
+ * page per subfolder, so a page stays a read the AI can afford.
+ */
+const PAGE_MEMORIES = 60;
 
 /** Reads one memory file; null when it is not a memory. */
 export function parseMemory(text: string, fileName: string): Memory | null {
@@ -118,64 +125,213 @@ export function nameFor(text: string): string {
     .join("-");
 }
 
+/** One line of the index, under a key that stays put while its text changes. */
+export interface IndexLine {
+  key: string;
+  text: string;
+}
+
 /**
- * What a conversation is handed: the index, and how to use it. Null for a
- * project that remembers nothing yet - the standing instructions already say
+ * The index a turn is handed: every memory, one line each - or past the
+ * ceiling, the lines most likely to bear on the turn and a page per area that
+ * lists every memory of it, so nothing is out of reach.
+ */
+export interface MemoryIndex {
+  total: number;
+  memories: IndexLine[];
+  /** The pages of a large index; empty while every memory is listed. */
+  areas: IndexLine[];
+}
+
+/**
+ * What a conversation's CLI already holds of the index: each line's key and
+ * the fingerprint of its text. Kept with the session, so a resumed
+ * conversation is sent only what changed.
+ */
+export type HandedIndex = Readonly<Record<string, string>>;
+
+/** The index of a project's memories for a turn on the files of `focus`; null when it remembers nothing. */
+export function memoryIndex(
+  memories: readonly Memory[],
+  focus: Focus,
+  evidence: Evidence,
+): MemoryIndex | null {
+  if (memories.length === 0) return null;
+  const texts = new Map(memories.map((memory) => [memory, turnLine(memory, evidence)]));
+  const listed = (held: readonly Memory[]): IndexLine[] =>
+    inTreeOrder(held).map((memory) => ({ key: memoryKey(memory), text: texts.get(memory) ?? "" }));
+  if (fitsWhole(memories)) return { total: memories.length, memories: listed(memories), areas: [] };
+  const areas = areasOf(memories).map((area) => ({ key: `${AREA_KEY}${area.scope}`, text: areaLine(area) }));
+  const shown = takeWithin(
+    [...memories].sort(byRelevance(focus)),
+    INDEX_CHARS - charsOf(areas.map((area) => area.text)),
+    (memory) => texts.get(memory) ?? "",
+  );
+  return { total: memories.length, memories: listed(shown), areas };
+}
+
+/**
+ * What a conversation is handed: the whole index, and how to use it. Null for
+ * a project that remembers nothing yet - the standing instructions already say
  * where memories go.
  */
 export function memoryBlock(memories: readonly Memory[], focus: Focus, evidence: Evidence): string | null {
-  if (memories.length === 0) return null;
-  const listed = (held: readonly Memory[]) => held.map((memory) => turnLine(memory, evidence));
-  const tree = treeOf(memories);
-  const lines =
-    memories.length <= INDEX_LINES
-      ? tree.flatMap(({ scope, memories: held }) => [`## ${scope}`, ...listed(held)])
-      : largeIndex(tree, focus, listed);
+  const index = memoryIndex(memories, focus, evidence);
+  return index === null ? null : wholeBlock(index);
+}
+
+/**
+ * What a turn of a conversation is handed, given what its CLI already holds:
+ * the whole index the first time, then only the lines that changed - an index
+ * sent again in full on every change sits in the history once per change, and
+ * that is what drives a long conversation into compaction. `handed` is null
+ * for a CLI that holds nothing: a new session, or one that just compacted.
+ */
+export function handOff(
+  index: MemoryIndex | null,
+  handed: HandedIndex | null,
+): { block: string | null; handed: HandedIndex | null } {
+  if (index === null) return { block: null, handed: null };
+  const lines = [...index.memories, ...index.areas];
+  const now = new Map(lines.map((line) => [line.key, fingerprint(line.text)]));
+  const next = Object.fromEntries(now);
+  if (handed === null) return { block: wholeBlock(index), handed: next };
+  const before = new Map(Object.entries(handed));
+  const changed = lines.filter((line) => before.get(line.key) !== now.get(line.key));
+  const gone = [...before.keys()].filter((key) => !now.has(key));
+  const block = changed.length === 0 && gone.length === 0 ? null : changesBlock(changed, gone);
+  return { block, handed: next };
+}
+
+function wholeBlock(index: MemoryIndex): string {
+  const paged = index.areas.length > 0;
+  const scope = paged
+    ? ` - ${String(index.memories.length)} listed here (the user's decisions, work in progress, the folders in view, then the newest), and every one of them on its folder's page below`
+    : "";
   return [
     "<aime_memory>",
-    `The index of what Aime remembers about this project, ${String(memories.length)} memories in ${MEMORY_DIR}/, one line each. Before you act, decide by meaning - not by matching words - which of them bear on this request, and open those files for the detail. The user's decisions outrank your defaults. A line marked STALE cites code that changed after it was written: check it before relying on it, then update or delete it.`,
-    ...lines,
+    `The index of what Aime remembers about this project: ${String(index.total)} memories in ${MEMORY_DIR}/, one line each${scope}. Before you act, decide by meaning - not by matching words - which of them bear on this request, and open those files for the detail. The user's decisions outrank your defaults. A line marked STALE cites code that changed after it was written: check it before relying on it, then update or delete it.`,
+    ...index.memories.map((line) => line.text),
+    ...(paged ? ["## Every memory, by folder - open the page of any folder that bears on the request"] : []),
+    ...index.areas.map((line) => line.text),
     "</aime_memory>",
   ].join("\n");
+}
+
+function changesBlock(changed: readonly IndexLine[], gone: readonly string[]): string {
+  const goneMemories = gone
+    .filter((key) => key.startsWith(MEMORY_KEY))
+    .map((key) => `\`${key.slice(MEMORY_KEY.length)}\``);
+  const goneAreas = gone.filter((key) => key.startsWith(AREA_KEY)).map((key) => key.slice(AREA_KEY.length));
+  return [
+    "<aime_memory_changes>",
+    "The memory index you hold changed since it was handed to you; the rest of it still holds.",
+    ...(changed.length === 0 ? [] : ["New or changed lines:", ...changed.map((line) => line.text)]),
+    ...(goneMemories.length === 0
+      ? []
+      : [`No longer listed - deleted, or now only on its folder's page: ${goneMemories.join(", ")}`]),
+    ...(goneAreas.length === 0 ? [] : [`Pages no longer kept: ${goneAreas.join(", ")}`]),
+    "</aime_memory_changes>",
+  ].join("\n");
+}
+
+const MEMORY_KEY = "memory:";
+const AREA_KEY = "area:";
+
+function memoryKey(memory: Memory): string {
+  return `${MEMORY_KEY}${memory.name}`;
+}
+
+/** Whether every memory's plain line fits one turn - the evidence-free test, so the pages agree with the block. */
+function fitsWhole(memories: readonly Memory[]): boolean {
+  return charsOf(memories.map(line)) <= INDEX_CHARS;
+}
+
+function charsOf(texts: readonly string[]): number {
+  return texts.reduce((sum, text) => sum + text.length + 1, 0);
+}
+
+/** The leading items, in order, whose texts fit `budget` characters: a lower-ranked line never displaces a higher one. */
+function takeWithin<T>(items: readonly T[], budget: number, textOf: (item: T) => string): T[] {
+  let left = budget;
+  const taken: T[] = [];
+  for (const item of items) {
+    left -= textOf(item).length + 1;
+    if (left < 0) break;
+    taken.push(item);
+  }
+  return taken;
+}
+
+/**
+ * The order a large index fills its listed lines in: the user's decisions,
+ * which outrank the AI's defaults; then unfinished work, which a "continue"
+ * needs; then what applies to the files in view; then the newest of the rest.
+ */
+function byRelevance(focus: Focus): (a: Memory, b: Memory) => number {
+  const rank = (memory: Memory) => {
+    if (memory.kind === "decision") return 0;
+    if (memory.kind === "work") return 1;
+    return memory.scope === ROOT_SCOPE || focus.some((file) => covers(memory.scope, file)) ? 2 : 3;
+  };
+  return (a, b) => rank(a) - rank(b) || newestFirst(a, b);
+}
+
+/**
+ * A folder's page of a large index. `below` when it holds the subfolders'
+ * memories too; a folder with more than a page's worth gives each subfolder
+ * a page of its own and keeps only its own memories.
+ */
+interface Area {
+  scope: string;
+  memories: Memory[];
+  below: boolean;
+}
+
+/** The pages of a large index: the project split by folder until each page fits. */
+function areasOf(memories: readonly Memory[]): Area[] {
+  return split(ROOT_SCOPE, memories);
+}
+
+function split(scope: string, held: readonly Memory[]): Area[] {
+  const own = held.filter((memory) => memory.scope === scope);
+  const deeper = held.filter((memory) => memory.scope !== scope);
+  if (held.length <= PAGE_MEMORIES || deeper.length === 0)
+    return [{ scope, memories: [...held], below: true }];
+  const children = new Map<string, Memory[]>();
+  for (const memory of deeper) {
+    const child = childOf(scope, memory.scope);
+    children.set(child, [...(children.get(child) ?? []), memory]);
+  }
+  return [
+    ...(own.length === 0 ? [] : [{ scope, memories: own, below: false }]),
+    ...[...children.keys()].sort().flatMap((child) => split(child, children.get(child) ?? [])),
+  ];
+}
+
+/** The folder directly under `scope` on the way to `descendant`. */
+function childOf(scope: string, descendant: string): string {
+  const rest = scope === ROOT_SCOPE ? descendant : descendant.slice(scope.length + 1);
+  const next = rest.split("/")[0];
+  return scope === ROOT_SCOPE ? next : `${scope}/${next}`;
+}
+
+function areaLabel(area: Area): string {
+  return area.below ? `${area.scope} and its subfolders` : `${area.scope} itself`;
+}
+
+function areaLine(area: Area): string {
+  return `- ${areaLabel(area)}: ${String(area.memories.length)} · ${pagePath(area.scope)}`;
+}
+
+function inTreeOrder(memories: readonly Memory[]): Memory[] {
+  return treeOf(memories).flatMap((node) => node.memories);
 }
 
 /** A folder that has memories, and its own. */
 interface Node {
   scope: string;
   memories: Memory[];
-}
-
-/**
- * The whole project's lines and every folder on the path to the files in
- * view, up to the ceiling, and the rest by page.
- *
- * When the open folders alone hold more than a turn should carry, the
- * decisions are kept first - the user's word, which outranks the AI's
- * defaults - then the newest of the rest, and each folder's remaining lines
- * are on its page like any other folder's.
- */
-function largeIndex(tree: readonly Node[], focus: Focus, listed: (held: readonly Memory[]) => string[]) {
-  const open = tree.filter(({ scope }) => scope === ROOT_SCOPE || focus.some((file) => covers(scope, file)));
-  const shut = tree.filter((node) => !open.includes(node));
-  const kept = new Set(
-    open
-      .flatMap((node) => node.memories)
-      .sort(decisionsFirst)
-      .slice(0, INDEX_LINES),
-  );
-  return [
-    ...open.flatMap(({ scope, memories: held }) => {
-      const shown = held.filter((memory) => kept.has(memory));
-      const left = held.length - shown.length;
-      return [
-        `## ${scope}`,
-        ...listed(shown),
-        ...(left === 0 ? [] : [`- … ${String(left)} more in this folder · ${pagePath(scope)}`]),
-      ];
-    }),
-    "## Other folders - open the page of any that bears on the request",
-    ...shut.map(({ scope, memories: held }) => `- ${scope}: ${String(held.length)} · ${pagePath(scope)}`),
-  ];
 }
 
 /** One page of the index: where it is written, and what it says. */
@@ -194,15 +350,17 @@ export const INDEX_DIR = `${MEMORY_DIR}/index`;
  * sent to is a file to keep in step for nothing.
  */
 export function renderPages(memories: readonly Memory[]): IndexPage[] {
-  if (memories.length <= INDEX_LINES) return [];
-  return treeOf(memories).map(({ scope, memories: held }) => ({
-    path: pagePath(scope),
-    content: [`# Memories for ${scope}`, "", ...held.map(line), ""].join("\n"),
+  if (fitsWhole(memories)) return [];
+  return areasOf(memories).map((area) => ({
+    path: pagePath(area.scope),
+    content: [`# Memories for ${areaLabel(area)}`, "", ...inTreeOrder(area.memories).map(line), ""].join(
+      "\n",
+    ),
   }));
 }
 
 function line(memory: Memory): string {
-  return `- ${memory.kind} \`${memory.name}\` - ${memory.summary}`;
+  return `- ${memory.kind} \`${memory.name}\` (${memory.scope}) - ${memory.summary}`;
 }
 
 function pagePath(scope: string): string {
@@ -259,9 +417,4 @@ export function normalizeScope(scope: string): string {
 
 function newestFirst(a: Memory, b: Memory): number {
   return b.updated.localeCompare(a.updated);
-}
-
-function decisionsFirst(a: Memory, b: Memory): number {
-  if ((a.kind === "decision") !== (b.kind === "decision")) return a.kind === "decision" ? -1 : 1;
-  return newestFirst(a, b);
 }

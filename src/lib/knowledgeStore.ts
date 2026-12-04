@@ -3,12 +3,14 @@ import {
   INDEX_DIR,
   MEMORY_DIR,
   memoryBlock,
+  memoryIndex,
   parseMemory,
   renderMemory,
   renderPages,
   type Evidence,
   type Focus,
   type Memory,
+  type MemoryIndex,
 } from "./knowledge";
 import { conventionsLearned } from "./runLearning";
 
@@ -87,6 +89,12 @@ async function loadKept(root: string): Promise<Map<Memory, number>> {
 export async function memoryFor(root: string, focus: Focus): Promise<string | null> {
   const { memories, evidence } = await memoriesWithEvidence(root);
   return memoryBlock(memories, focus, evidence);
+}
+
+/** The index a conversation on the files of `focus` holds, or null when the project has no memories. */
+export async function memoryIndexFor(root: string, focus: Focus): Promise<MemoryIndex | null> {
+  const { memories, evidence } = await memoriesWithEvidence(root);
+  return memoryIndex(memories, focus, evidence);
 }
 
 /** Every memory of the project, and what each can be checked against. */

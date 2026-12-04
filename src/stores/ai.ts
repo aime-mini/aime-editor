@@ -4,10 +4,9 @@ import { listen } from "@tauri-apps/api/event";
 import { translate } from "../i18n";
 import { createEventParser, type EventParser } from "../lib/aiParsers";
 import { conversationReplay } from "../lib/conversationReplay";
-import { fingerprint } from "../lib/fingerprint";
 import { processNames } from "../lib/processNames";
-import type { Focus } from "../lib/knowledge";
-import { memoryFor } from "../lib/knowledgeStore";
+import { handOff, type Focus, type HandedIndex } from "../lib/knowledge";
+import { memoryIndexFor } from "../lib/knowledgeStore";
 import {
   activityAfter,
   appendText,
@@ -141,8 +140,8 @@ export interface StoredSession {
   model?: string;
   effort?: string;
   usage?: TokenUsage;
-  /** Fingerprint of the project memory the CLI's session was last handed; absent when it has none. */
-  memoryIndex?: string;
+  /** What the CLI's session holds of the project's memory index; absent when it holds none. */
+  memoryHanded?: HandedIndex;
 }
 
 /**
@@ -244,7 +243,7 @@ function freshSessionIdentity() {
     messages: [],
     sessionUsage: EMPTY_USAGE,
     interrupted: false,
-    memoryIndex: null,
+    memoryHanded: null,
     // What was queued was written for the conversation being left.
     queued: [],
   };
@@ -303,14 +302,12 @@ interface AiState {
   createdAt: number;
   totalCostUsd: number;
   /**
-   * Fingerprint of the project memory this session's CLI was last handed, or
-   * null when it was handed none. The memory index is a few thousand tokens;
-   * handed over on every turn of a resumed session it would sit in the
-   * history as many times as there were turns, and that is what pushes a
-   * long conversation into compaction. So it travels once, and again only
-   * when a memory changed or the CLI compacted what it had.
+   * What this session's CLI holds of the project's memory index, or null when
+   * it holds none. The index travels whole once, then only the lines that
+   * changed (`handOff` in `lib/knowledge`), and whole again after the CLI
+   * compacted what it had.
    */
-  memoryIndex: string | null;
+  memoryHanded: HandedIndex | null;
   /**
    * What the CLI is still running in the background for the live turn. While
    * this is not empty the turn has not ended even if the AI has stopped
@@ -457,17 +454,21 @@ function withoutUnfinished(message: ChatMessage): ChatMessage {
 }
 
 /**
- * The project's memory index for this turn, or null when the session's CLI
- * already holds the current one - or the project remembers nothing, or the
- * memory could not be read, which costs the turn its memory, never the turn.
+ * What this turn carries of the project's memory index, and what the CLI
+ * holds once it takes the turn. No block when the CLI already holds the
+ * current index, the project remembers nothing, or the memory could not be
+ * read - which costs the turn its memory, never the turn.
  */
-async function memoryToHand(root: string, focus: Focus, handed: string | null): Promise<string | null> {
+async function memoryToHand(
+  root: string,
+  focus: Focus,
+  handed: HandedIndex | null,
+): Promise<{ block: string | null; handed: HandedIndex | null }> {
   try {
-    const block = await memoryFor(root, focus);
-    return block !== null && fingerprint(block) !== handed ? block : null;
+    return handOff(await memoryIndexFor(root, focus), handed);
   } catch (error: unknown) {
     console.warn("the project's memory could not be read:", error);
-    return null;
+    return { block: null, handed };
   }
 }
 
@@ -503,8 +504,8 @@ let turnGeneration = 0;
 let costBeforeTurn = 0;
 /** What was picked in Aime for the turn in flight; what the CLI ran on is filed under it. */
 let choiceThisTurn = { model: "", effort: "" };
-/** Fingerprint of the memory index the live turn carries, until the CLI confirms it took the turn. */
-let memoryHandedThisTurn: string | null = null;
+/** What the CLI will hold of the memory index once it confirms it took the live turn. */
+let memoryHandedThisTurn: HandedIndex | null = null;
 /** The editor's view the AI was last handed in the turn in flight; a message under the same view goes without it. */
 let viewHandedThisTurn: string | null = null;
 /**
@@ -638,7 +639,7 @@ export const useAi = create<AiState>((set, get) => {
   /** Upserts the live session into history and writes the project's session file. */
   const persist = async () => {
     const { projectRoot, messages, localId, sessionId, createdAt, totalCostUsd, history } = get();
-    const { providerId, model, effort, sessionUsage, memoryIndex } = get();
+    const { providerId, model, effort, sessionUsage, memoryHanded } = get();
     if (!projectRoot || messages.length === 0) return;
     const live: StoredSession = {
       localId,
@@ -654,7 +655,7 @@ export const useAi = create<AiState>((set, get) => {
       model,
       effort,
       usage: sessionUsage,
-      memoryIndex: memoryIndex ?? undefined,
+      memoryHanded: memoryHanded ?? undefined,
     };
     const merged = [live, ...history.filter((s) => s.localId !== localId)]
       .sort((a, b) => b.updatedAt - a.updatedAt)
@@ -764,7 +765,7 @@ export const useAi = create<AiState>((set, get) => {
     switch (ev.kind) {
       case "session-info":
         // The CLI took the turn, memory included: from here the session holds it.
-        set({ sessionId: ev.sessionId, memoryIndex: memoryHandedThisTurn ?? get().memoryIndex });
+        set({ sessionId: ev.sessionId, memoryHanded: memoryHandedThisTurn });
         if (ev.model !== undefined) noteRanOn(get().providerId, { model: ev.model });
         // Saved now, while the turn is still marked unfinished: if the app is
         // closed before the turn ends, this id is what lets it be continued.
@@ -788,7 +789,7 @@ export const useAi = create<AiState>((set, get) => {
       case "compacted":
         // What the CLI summarised may or may not still hold the index; the
         // next turn hands it over again rather than trusting the summary.
-        set({ memoryIndex: null });
+        set({ memoryHanded: null });
         break;
       case "retrying":
         set({ retrying: { attempt: ev.attempt, maxAttempts: ev.maxAttempts } });
@@ -861,7 +862,7 @@ export const useAi = create<AiState>((set, get) => {
    */
   const replayInNewSession = (lost: NonNullable<typeof unansweredResume>) => {
     sessionBeforeReplay = lost.sessionId;
-    set((s) => ({ sessionId: null, lastError: null, messages: s.messages.slice(0, -2) }));
+    set((s) => ({ sessionId: null, memoryHanded: null, lastError: null, messages: s.messages.slice(0, -2) }));
     const replay = conversationReplay(spokenMessages(lost.earlier));
     void get().sendPrompt(lost.prompt, lost.cwd, { ...lost.context, replay });
   };
@@ -1116,7 +1117,7 @@ export const useAi = create<AiState>((set, get) => {
     localId: crypto.randomUUID(),
     createdAt: Date.now(),
     totalCostUsd: 0,
-    memoryIndex: null,
+    memoryHanded: null,
     backgroundTasks: [],
     retrying: null,
     leftRunning: null,
@@ -1175,7 +1176,7 @@ export const useAi = create<AiState>((set, get) => {
               model: latest.model ?? "",
               effort: latest.effort ?? "",
               sessionUsage: latest.usage ?? EMPTY_USAGE,
-              memoryIndex: latest.memoryIndex ?? null,
+              memoryHanded: latest.memoryHanded ?? null,
             }
           : { ...freshSessionIdentity(), createdAt: Date.now(), providerId, model: "", effort: "" }),
       });
@@ -1308,11 +1309,11 @@ export const useAi = create<AiState>((set, get) => {
       }));
       await ensureListeners();
       const [memory, checkpoint] = await Promise.all([
-        memoryToHand(cwd, context.focus ?? [], get().memoryIndex),
+        memoryToHand(cwd, context.focus ?? [], get().memoryHanded),
         checkpointBefore(cwd),
       ]);
       if (generation !== turnGeneration) return;
-      memoryHandedThisTurn = memory === null ? null : fingerprint(memory);
+      memoryHandedThisTurn = memory.handed;
       viewHandedThisTurn = context.view ?? null;
       if (checkpoint !== null) patchLive((m) => ({ ...m, checkpoint }));
 
@@ -1337,7 +1338,7 @@ export const useAi = create<AiState>((set, get) => {
         }
         const runId = await invoke<string>("ai_send_prompt", {
           providerId: get().providerId,
-          prompt: [context.replay, context.view, memory, prompt].filter(Boolean).join("\n\n"),
+          prompt: [context.replay, context.view, memory.block, prompt].filter(Boolean).join("\n\n"),
           cwd,
           sessionId,
           options: {
@@ -1469,7 +1470,7 @@ export const useAi = create<AiState>((set, get) => {
         model: target.model ?? "",
         effort: target.effort ?? "",
         sessionUsage: target.usage ?? EMPTY_USAGE,
-        memoryIndex: target.memoryIndex ?? null,
+        memoryHanded: target.memoryHanded ?? null,
         lastError: null,
       });
       void readRanOn({ model: get().model, effort: get().effort });
