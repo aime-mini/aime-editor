@@ -20,8 +20,8 @@ const SAMPLE_RECORDS = 20;
 /** A column whose non-empty cells are this often numeric is shown as numbers. */
 const NUMERIC_SHARE = 0.9;
 
-export interface CsvTable {
-  delimiter: Delimiter;
+/** Records laid out as a table: what the table view draws, whatever file they came from. */
+export interface Table {
   /** The first record, which is the header in every file this view is for. */
   header: string[];
   /** Every record after the header, each padded to the header's width. */
@@ -30,15 +30,23 @@ export interface CsvTable {
   numeric: boolean[];
 }
 
+export interface CsvTable extends Table {
+  delimiter: Delimiter;
+}
+
 /** The file as a table, on the delimiter it is found to use. */
 export function parseCsv(text: string): CsvTable {
   const delimiter = detectDelimiter(text);
-  const records = parseRecords(text, delimiter).filter((record) => !isBlank(record));
-  const header = records[0] ?? [];
-  const width = Math.max(header.length, ...records.map((record) => record.length));
-  const paddedHeader = padTo(header, width);
-  const rows = records.slice(1).map((record) => padTo(record, width));
-  return { delimiter, header: paddedHeader, rows, numeric: numericColumns(rows, width) };
+  return { delimiter, ...tableOf(parseRecords(text, delimiter)) };
+}
+
+/** Records as a table: blank ones dropped, the first as the header, every row padded to one width. */
+export function tableOf(records: string[][]): Table {
+  const kept = records.filter((record) => !isBlank(record));
+  const header = kept[0] ?? [];
+  const width = Math.max(header.length, ...kept.map((record) => record.length));
+  const rows = kept.slice(1).map((record) => padTo(record, width));
+  return { header: padTo(header, width), rows, numeric: numericColumns(rows, width) };
 }
 
 /**

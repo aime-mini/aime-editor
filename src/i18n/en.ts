@@ -66,6 +66,13 @@ export const en = {
 
   "editor.pickFile": "Select a file to open",
   "editor.dropToOpen": "Drop to open",
+  "document.loading": "Opening…",
+  "document.failed": "This file cannot be shown: {reason}",
+  "document.pages": "{count} pages",
+  "document.zoomIn": "Zoom in",
+  "document.zoomOut": "Zoom out",
+  "document.fitWidth": "Fit to width",
+  "document.openLink": "Could not open {url}",
   "editor.closeTab": "Close tab",
   "editorTabs.close": "Close",
   "editorTabs.closeOthers": "Close Others",

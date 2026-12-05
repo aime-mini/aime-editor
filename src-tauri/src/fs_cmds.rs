@@ -198,11 +198,41 @@ pub fn read_file(path: String) -> Result<String, String> {
 /// same window git looks at to decide whether a file is binary.
 const TEXT_SNIFF_BYTES: u64 = 8 * 1024;
 
-/// Whether the editor can show the file, so that opening one it cannot - a
-/// video, a picture, a PDF, an archive - can go to the system instead.
+/// Whether the editor can show the file as text, so that opening one it cannot -
+/// a video, a picture, an archive - can go to the system instead.
 #[tauri::command]
 pub fn opens_as_text(path: String) -> Result<bool, String> {
     looks_like_text(Path::new(&path)).map_err(|e| format!("could not read {path}: {e}"))
+}
+
+/// Past this a document is not read into its view: the webview holds the bytes
+/// and the rendered pages at once, and hundreds of megabytes of that is a frozen
+/// window rather than a preview.
+const MAX_DOCUMENT_BYTES: u64 = 256 * 1024 * 1024;
+
+/// A file's bytes, for the views that show a document rather than text - a PDF,
+/// a Word document, a spreadsheet. Sent as raw bytes, not as a JSON array of
+/// numbers four times their size, and read off the main thread.
+#[tauri::command]
+pub async fn read_file_bytes(path: String) -> Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || read_document(Path::new(&path)))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(tauri::ipc::Response::new)
+}
+
+fn read_document(path: &Path) -> Result<Vec<u8>, String> {
+    let shown = path.display();
+    let size = fs::metadata(path)
+        .map_err(|e| format!("could not read {shown}: {e}"))?
+        .len();
+    if size > MAX_DOCUMENT_BYTES {
+        let megabytes = size / (1024 * 1024);
+        return Err(format!(
+            "{shown} is {megabytes} MB, larger than a document view opens"
+        ));
+    }
+    fs::read(path).map_err(|e| format!("could not read {shown}: {e}"))
 }
 
 /// UTF-8 with no NUL byte in the first `TEXT_SNIFF_BYTES`: what `read_file`
@@ -346,6 +376,20 @@ mod tests {
         let path = std::env::temp_dir().join(name);
         fs::remove_file(&path).ok();
         path
+    }
+
+    #[test]
+    fn a_document_is_read_byte_for_byte_and_a_missing_one_says_so() {
+        let path = scratch("aime-document.pdf");
+        let bytes = [0x25, 0x50, 0x44, 0x46, 0x00, 0xFF, 0x0A];
+        fs::write(&path, bytes).expect("document");
+
+        let read = super::read_document(&path);
+        fs::remove_file(&path).ok();
+        let missing = super::read_document(&path);
+
+        assert_eq!(read, Ok(bytes.to_vec()));
+        assert!(missing.is_err_and(|err| err.starts_with("could not read")));
     }
 
     #[tokio::test]

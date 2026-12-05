@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listenHere } from "../lib/workspaceEvents";
 import { touchesListedFolder } from "../lib/listedFolders";
 import { announceFileSaved } from "../lib/savedFiles";
+import { readTabText } from "../lib/tabText";
 import { open } from "@tauri-apps/plugin-dialog";
 import { translate } from "../i18n";
 import type { DiskState } from "../lib/workspaceSession";
@@ -367,7 +368,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       }
       // Read before anything is let go: a read that fails leaves the text and
       // the notice about it exactly as they were.
-      const content = await invoke<string>("read_file", { path });
+      const content = await readTabText(path);
       set((s) => {
         const diskNotices = without(s.diskNotices, path);
         if (s.openFilePath === path) {
@@ -386,7 +387,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
         get().activateTab(path);
         return;
       }
-      const content = await invoke<string>("read_file", { path });
+      const content = await readTabText(path);
       set((s) => ({
         openTabs: [...s.openTabs, path],
         buffers: parkActive(s),
@@ -570,7 +571,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     reloadOpenFile: async () => {
       const { openFilePath, dirty } = get();
       if (!openFilePath || dirty) return;
-      const content = await invoke<string>("read_file", { path: openFilePath });
+      const content = await readTabText(openFilePath);
       set({ fileContent: content, savedContent: content });
     },
 

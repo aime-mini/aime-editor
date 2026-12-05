@@ -23,6 +23,21 @@ export function renderedViewOf(path: string): RenderedView | null {
 }
 
 /**
+ * Files that have no text side at all - a PDF, a Word document, a spreadsheet -
+ * and open in a view of their own, read-only. A legacy binary `.doc` is not
+ * among them: no library reads it faithfully, so it goes to the system like
+ * any other file the editor cannot show.
+ */
+export type DocumentKind = "pdf" | "word" | "sheet";
+
+export function documentKindOf(path: string): DocumentKind | null {
+  if (/\.pdf$/i.test(path)) return "pdf";
+  if (/\.docx$/i.test(path)) return "word";
+  if (/\.(xlsx|xlsm|xls|ods)$/i.test(path)) return "sheet";
+  return null;
+}
+
+/**
  * Whether the file opens on its rendered side. A web page opens on its code:
  * it is opened to be edited far more often than to be looked at, and running
  * its scripts is something to ask for rather than something opening a file

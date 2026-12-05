@@ -20,7 +20,8 @@ import { translate, useT } from "../i18n";
 import type { TranslationKey } from "../i18n/en";
 import { AI_ACTIONS, buildPrompt, labelOf } from "../lib/aiActions";
 import { registerInlineAi } from "../lib/aiInline";
-import { opensRendered, renderedViewOf, type RenderedView } from "../lib/fileViews";
+import { documentKindOf, opensRendered, renderedViewOf, type RenderedView } from "../lib/fileViews";
+import { DocumentView } from "./documents/DocumentView";
 import { installableDebugger } from "../lib/dap/availability";
 import { LANGUAGES_MONACO_OUTLINES, languageOf } from "../lib/languages";
 import { inRepository, relativeTo, repositoryOf } from "../lib/repositories";
@@ -754,6 +755,21 @@ export function EditorPane() {
 
   if (!openFilePath) {
     return <div className="flex h-full items-center justify-center text-muted">{t("editor.pickFile")}</div>;
+  }
+
+  const documentKind = documentKindOf(openFilePath);
+  if (documentKind !== null) {
+    return (
+      <div className="flex h-full flex-col">
+        <div className="flex items-center gap-2 border-b border-line bg-panel px-3 py-1.5 text-xs">
+          <span className="truncate text-muted">{openFilePath}</span>
+        </div>
+        <EditorTabs />
+        <div className="min-h-0 flex-1">
+          <DocumentView key={openFilePath} path={openFilePath} kind={documentKind} />
+        </div>
+      </div>
+    );
   }
 
   return (

@@ -161,6 +161,7 @@ pub fn run() {
             updates::update_install,
             fs_cmds::read_file,
             fs_cmds::opens_as_text,
+            fs_cmds::read_file_bytes,
             fs_cmds::read_image,
             fs_cmds::write_file,
             pasted::save_pasted_image,

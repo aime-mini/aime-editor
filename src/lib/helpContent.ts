@@ -76,9 +76,9 @@ const EN: HelpTopic[] = [
     id: "editor",
     section: "Editor",
     title: "Editing & saving",
-    body: "Each open folder is a tab in the strip at the top: + opens another, drag to reorder, right-click to move it to its own window. Workspaces in the background keep running. Drop a file from File Explorer onto the editor to open it; a dropped folder opens as a new tab. Each file opens in its own tab; a dot marks unsaved changes, Ctrl+W closes, right-click for Close Others, Close Saved, Copy Path and more. Ctrl+S saves; auto save (on by default, see Settings) saves one second after you stop typing. .csv/.tsv files open as a table, .md as a rendered page, .json/.xml as a tree; the Text button shows the raw text. For .html, View shows the page.",
+    body: "Each open folder is a tab in the strip at the top: + opens another, drag to reorder, right-click to move it to its own window. Workspaces in the background keep running. Drop a file from File Explorer onto the editor to open it; a dropped folder opens as a new tab. PDF, Word (.docx) and Excel files open read-only in a tab. Each file opens in its own tab; a dot marks unsaved changes, Ctrl+W closes, right-click for Close Others, Close Saved, Copy Path and more. Ctrl+S saves; auto save (on by default, see Settings) saves one second after you stop typing. .csv/.tsv files open as a table, .md as a rendered page, .json/.xml as a tree; the Text button shows the raw text. For .html, View shows the page.",
     keywords:
-      "save dirty modified undo ctrl+z monaco tab tabs multiple files close switch sticky scroll outline symbols drag drop explorer",
+      "save dirty modified undo ctrl+z monaco tab tabs multiple files close switch sticky scroll outline symbols drag drop explorer pdf word docx excel xlsx xls spreadsheet document viewer",
   },
   {
     id: "encoding",
@@ -478,9 +478,9 @@ const VI: HelpTopic[] = [
     id: "editor",
     section: "Editor",
     title: "Soạn thảo & lưu",
-    body: "Mỗi thư mục đang mở là một tab trên dải đầu cửa sổ: + để mở thêm, kéo để đổi thứ tự, chuột phải để tách ra cửa sổ riêng. Workspace ở phía sau vẫn chạy tiếp. Thả file từ File Explorer vào vùng editor để mở; thả thư mục thì mở thành tab mới. Mỗi file mở trong một tab; dấu chấm là còn thay đổi chưa lưu, Ctrl+W để đóng, chuột phải có Đóng các tab khác, Đóng tab đã lưu, Chép đường dẫn và các lệnh khác. Ctrl+S để lưu; tự động lưu (bật sẵn, xem Cài đặt) lưu sau một giây kể từ lúc ngừng gõ. File .csv/.tsv mở thành bảng, .md hiển thị như trang tài liệu, .json/.xml thành cây; nút Chữ để xem văn bản gốc. Với .html, nút Xem hiện trang web.",
+    body: "Mỗi thư mục đang mở là một tab trên dải đầu cửa sổ: + để mở thêm, kéo để đổi thứ tự, chuột phải để tách ra cửa sổ riêng. Workspace ở phía sau vẫn chạy tiếp. Thả file từ File Explorer vào vùng editor để mở; thả thư mục thì mở thành tab mới. File PDF, Word (.docx) và Excel mở để xem trong tab. Mỗi file mở trong một tab; dấu chấm là còn thay đổi chưa lưu, Ctrl+W để đóng, chuột phải có Đóng các tab khác, Đóng tab đã lưu, Chép đường dẫn và các lệnh khác. Ctrl+S để lưu; tự động lưu (bật sẵn, xem Cài đặt) lưu sau một giây kể từ lúc ngừng gõ. File .csv/.tsv mở thành bảng, .md hiển thị như trang tài liệu, .json/.xml thành cây; nút Chữ để xem văn bản gốc. Với .html, nút Xem hiện trang web.",
     keywords:
-      "lưu save dirty undo sticky scroll outline ghim symbol csv tsv bảng table markdown xem trước json xml cây kéo thả",
+      "lưu save dirty undo sticky scroll outline ghim symbol csv tsv bảng table markdown xem trước json xml cây kéo thả pdf word docx excel xlsx bảng tính tài liệu xem",
   },
   {
     id: "encoding",

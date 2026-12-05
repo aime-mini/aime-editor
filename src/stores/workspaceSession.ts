@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listenHere } from "../lib/workspaceEvents";
+import { readTabText } from "../lib/tabText";
 import {
   isWorkspaceSnapshot,
   restoreTab,
@@ -121,9 +122,7 @@ export function takeUnseenView(path: string): unknown {
 /** Reads every returning file and decides, per tab, what it comes back as. */
 async function resumed(snapshot: WorkspaceSnapshot): Promise<ResumedWorkspace> {
   const files = snapshot.tabs.filter((tab) => !isSpecialTab(tab));
-  const disk = await Promise.all(
-    files.map((path) => invoke<string>("read_file", { path }).catch(() => null)),
-  );
+  const disk = await Promise.all(files.map((path) => readTabText(path).catch(() => null)));
   const result: ResumedWorkspace = {
     tabs: [],
     files: {},

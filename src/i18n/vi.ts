@@ -68,6 +68,13 @@ export const vi: Record<TranslationKey, string> = {
 
   "editor.pickFile": "Chọn một file để mở",
   "editor.dropToOpen": "Thả để mở",
+  "document.loading": "Đang mở…",
+  "document.failed": "Không hiển thị được file này: {reason}",
+  "document.pages": "{count} trang",
+  "document.zoomIn": "Phóng to",
+  "document.zoomOut": "Thu nhỏ",
+  "document.fitWidth": "Vừa chiều rộng",
+  "document.openLink": "Không mở được {url}",
   "editor.closeTab": "Đóng tab",
   "editorTabs.close": "Đóng",
   "editorTabs.closeOthers": "Đóng các tab khác",
