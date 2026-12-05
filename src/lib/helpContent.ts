@@ -186,7 +186,7 @@ const EN: HelpTopic[] = [
     id: "git",
     section: "Git",
     title: "Git panel",
-    body: "The Git tab in the sidebar shows your changes: stage, unstage, discard, commit (Ctrl+Enter), push and pull. Committing with nothing staged stages everything. Click a file to see its diff (One column for a single-column view). History lists commits. The file tree and the editor gutter mark changes. The sparkle button writes the commit message with AI.",
+    body: "The Git tab in the sidebar shows your changes: stage, unstage, discard, commit (Ctrl+Enter), push and pull. Committing with nothing staged stages everything. Click a file to see its diff (One column for a single-column view). History lists commits. The file tree and the editor gutter mark changes. The sparkle button writes the commit message with AI. The panel follows git by itself, also after you stage, commit or finish a merge in a terminal.",
     keywords: "commit stage diff push pull branch source control version init",
   },
   {
@@ -587,7 +587,7 @@ const VI: HelpTopic[] = [
     id: "git",
     section: "Git",
     title: "Panel Git",
-    body: "Tab Git ở thanh bên hiện các thay đổi: stage, unstage, bỏ thay đổi, commit (Ctrl+Enter), push và pull. Chưa stage gì mà commit thì stage hết. Bấm vào file để xem diff (Một cột để xem một cột). Lịch sử liệt kê các commit. Cây file và lề editor đánh dấu chỗ thay đổi. Nút lấp lánh nhờ AI viết commit message.",
+    body: "Tab Git ở thanh bên hiện các thay đổi: stage, unstage, bỏ thay đổi, commit (Ctrl+Enter), push và pull. Chưa stage gì mà commit thì stage hết. Bấm vào file để xem diff (Một cột để xem một cột). Lịch sử liệt kê các commit. Cây file và lề editor đánh dấu chỗ thay đổi. Nút lấp lánh nhờ AI viết commit message. Panel tự theo git, kể cả khi anh stage, commit hay xong merge ở terminal.",
     keywords: "commit stage diff push pull nhánh branch quản lý phiên bản init",
   },
   {

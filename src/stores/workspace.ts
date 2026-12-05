@@ -75,6 +75,12 @@ interface WorkspaceState {
    * runs for it.
    */
   listingVersion: number;
+  /**
+   * Bumped when a repository changed where it stands - a commit, a staged
+   * file, a merge finished - from outside Aime. Only git's own view of the
+   * workspace follows it.
+   */
+  gitVersion: number;
   /** Folders open in the file tree - kept here, not in each row, so they outlive a restart. */
   expandedDirs: string[];
   /** Files that came back with unsaved text the disk no longer matches. */
@@ -236,7 +242,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
   /**
    * Reacts to the backend's debounced change events: `fs:changed` refreshes
    * everything that reads the workspace; `fs:ignored-changed` - paths git
-   * ignores - only the listing of a folder on screen, and the open file.
+   * ignores - only the listing of a folder on screen, and the open file;
+   * `git:changed` only git's own view.
    */
   const ensureFsListener = async () => {
     if (fsListenerReady) return;
@@ -244,6 +251,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     await listenHere<string[]>("fs:changed", ({ payload: changedPaths }) => {
       get().refreshTree();
       reloadIfOpen(changedPaths);
+    });
+    await listenHere("git:changed", () => {
+      set((s) => ({ gitVersion: s.gitVersion + 1 }));
     });
     await listenHere<string[]>("fs:ignored-changed", ({ payload: changedPaths }) => {
       const { rootPath, expandedDirs } = get();
@@ -271,6 +281,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     dirty: false,
     treeVersion: 0,
     listingVersion: 0,
+    gitVersion: 0,
     expandedDirs: [],
     diskNotices: {},
 

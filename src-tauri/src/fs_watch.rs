@@ -22,6 +22,28 @@ const CHANGED_EVENT: &str = "fs:changed";
 /// profile, a cache - would otherwise keep all of it running.
 const IGNORED_CHANGED_EVENT: &str = "fs:ignored-changed";
 
+/// A repository changed where it stands - a commit, a staged file, a checkout,
+/// a merge begun or finished - by whatever did it: a terminal, another tool,
+/// a pull. Carries no paths; the git panel asks git what is true now.
+const GIT_CHANGED_EVENT: &str = "git:changed";
+
+/// What inside a `.git` folder says where the repository stands. Left out are
+/// the object store and the logs, which change with every commit and say
+/// nothing the refs and the index do not, and `*.lock` files, which come and
+/// go around every write.
+const GIT_STATE_ENTRIES: &[&str] = &[
+    "HEAD",
+    "index",
+    "packed-refs",
+    "refs",
+    "MERGE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "REBASE_HEAD",
+    "rebase-merge",
+    "rebase-apply",
+];
+
 /// One watcher per workspace, keyed by the workspace's webview label.
 /// Inserting a new watcher for a label drops (and thereby stops) the old one.
 #[derive(Default)]
@@ -32,6 +54,21 @@ fn is_relevant(path: &Path) -> bool {
     !path
         .components()
         .any(|c| IGNORED_DIRS.contains(&c.as_os_str().to_string_lossy().as_ref()))
+}
+
+/// Whether `path` is one of the entries of a `.git` folder that move the
+/// repository's state (`GIT_STATE_ENTRIES`).
+fn is_git_state(path: &Path) -> bool {
+    let mut inside = path
+        .components()
+        .map(|component| component.as_os_str().to_string_lossy())
+        .skip_while(|name| name != ".git")
+        .skip(1);
+    let is_lock = path.extension().is_some_and(|extension| extension == "lock");
+    !is_lock
+        && inside
+            .next()
+            .is_some_and(|entry| GIT_STATE_ENTRIES.contains(&entry.as_ref()))
 }
 
 /// Watches `path` recursively for the calling workspace and emits debounced
@@ -52,6 +89,12 @@ pub fn watch_workspace(
 
     let mut debouncer = new_debouncer(DEBOUNCE, move |result: DebounceEventResult| match result {
         Ok(events) => {
+            let target = EventTarget::webview(emit_label.as_str());
+            if events.iter().any(|event| is_git_state(&event.path)) {
+                if let Err(err) = app.emit_to(target.clone(), GIT_CHANGED_EVENT, ()) {
+                    eprintln!("[fs_watch] failed to emit {GIT_CHANGED_EVENT} to '{emit_label}': {err}");
+                }
+            }
             let changed: BTreeSet<String> = events
                 .iter()
                 .filter(|event| is_relevant(&event.path))
@@ -61,7 +104,6 @@ pub fn watch_workspace(
                 return;
             }
             let split = git_ignored.split(changed.into_iter().collect());
-            let target = EventTarget::webview(emit_label.as_str());
             for (event, paths) in [
                 (CHANGED_EVENT, split.kept),
                 (IGNORED_CHANGED_EVENT, split.ignored),
@@ -155,4 +197,43 @@ pub fn drop_watcher_for(app: &AppHandle, workspace: &str) {
         Err(poisoned) => poisoned.into_inner(),
     };
     watchers.remove(workspace);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn moves_state(path: &str) -> bool {
+        is_git_state(Path::new(path))
+    }
+
+    #[test]
+    fn staging_committing_and_merging_move_the_repository() {
+        assert!(moves_state("/work/app/.git/index"));
+        assert!(moves_state("/work/app/.git/HEAD"));
+        assert!(moves_state("/work/app/.git/MERGE_HEAD"));
+        assert!(moves_state("/work/app/.git/refs/heads/main"));
+        assert!(moves_state("/work/app/.git/rebase-merge/done"));
+    }
+
+    #[test]
+    fn a_repository_below_the_workspace_counts_too() {
+        assert!(moves_state("/work/product/frontend/.git/index"));
+    }
+
+    #[test]
+    fn the_noise_around_every_write_does_not() {
+        assert!(!moves_state("/work/app/.git/index.lock"));
+        assert!(!moves_state("/work/app/.git/refs/heads/main.lock"));
+        assert!(!moves_state("/work/app/.git/objects/ab/cdef"));
+        assert!(!moves_state("/work/app/.git/logs/HEAD"));
+        assert!(!moves_state("/work/app/.git/config"));
+    }
+
+    #[test]
+    fn a_file_that_only_looks_like_git_state_does_not() {
+        assert!(!moves_state("/work/app/src/index"));
+        assert!(!moves_state("/work/app/.gitignore"));
+        assert!(!moves_state("/work/app/HEAD"));
+    }
 }

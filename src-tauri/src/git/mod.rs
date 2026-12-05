@@ -29,10 +29,16 @@ pub struct GitStatus {
     pub files: Vec<GitFile>,
 }
 
+/// Stops a read (`status`, `diff`) from taking `index.lock` to refresh the index
+/// on the side. `fs_watch` reports every change to the index, so a read that
+/// rewrote it would announce itself and be read again.
+pub const NO_OPTIONAL_LOCKS: (&str, &str) = ("GIT_OPTIONAL_LOCKS", "0");
+
 /// Runs git in `root` and returns stdout; stderr becomes the error message.
 async fn run_git(root: &str, args: &[&str]) -> Result<String, String> {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(root).args(args);
+    cmd.env(NO_OPTIONAL_LOCKS.0, NO_OPTIONAL_LOCKS.1);
     #[cfg(target_os = "windows")]
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
 

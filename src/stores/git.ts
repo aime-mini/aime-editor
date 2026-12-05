@@ -224,7 +224,8 @@ async function pendingDiff(root: string): Promise<string> {
 
 /**
  * Auto-refresh: treeVersion bumps on every fs change (watcher + tree ops),
- * rootPath changes on open/close folder — both mean git state may be stale.
+ * gitVersion when a repository moved without a file changing (`git add` in a
+ * terminal), rootPath changes on open/close folder — all mean git state may be stale.
  *
  * And the panel follows the file in front, the way VS Code's does: opening a
  * backend file while the frontend was shown shows the backend, so what the
@@ -234,7 +235,11 @@ useWorkspace.subscribe((state, prev) => {
   if (state.rootPath !== prev.rootPath) {
     useGit.getState().clear();
   }
-  if (state.rootPath !== prev.rootPath || state.treeVersion !== prev.treeVersion) {
+  if (
+    state.rootPath !== prev.rootPath ||
+    state.treeVersion !== prev.treeVersion ||
+    state.gitVersion !== prev.gitVersion
+  ) {
     void useGit.getState().refresh();
   }
   if (state.openFilePath !== null && state.openFilePath !== prev.openFilePath) {

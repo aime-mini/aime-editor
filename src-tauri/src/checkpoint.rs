@@ -24,6 +24,7 @@
 //! answer relative to different places.
 
 use crate::git::repositories::repositories_in;
+use crate::git::NO_OPTIONAL_LOCKS;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tokio::process::Command;
@@ -85,6 +86,7 @@ impl RepositoryCheckpoint {
 async fn git(root: &Path, args: &[&str]) -> Result<String, String> {
     let mut command = Command::new("git");
     command.arg("-C").arg(root).args(args);
+    command.env(NO_OPTIONAL_LOCKS.0, NO_OPTIONAL_LOCKS.1);
     #[cfg(target_os = "windows")]
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let output = command

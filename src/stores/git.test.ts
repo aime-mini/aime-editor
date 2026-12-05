@@ -98,6 +98,17 @@ describe("git refresh single-flight", () => {
 
     expect(statusCalls).toBe(2); // sequential calls are not folded
   });
+
+  it("reads git again when a repository moved without any file changing", async () => {
+    gated = false;
+    // `git add` or a merge finished in a terminal changes only what is inside `.git`.
+    useWorkspace.setState((s) => ({ gitVersion: s.gitVersion + 1 }));
+    await vi.waitFor(() => {
+      expect(statusCalls).toBe(1);
+    });
+    await settle();
+    expect(useGit.getState().status?.branch).toBe("branch-1");
+  });
 });
 
 /**
