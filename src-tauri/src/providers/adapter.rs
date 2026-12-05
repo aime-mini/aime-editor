@@ -293,7 +293,11 @@ that bear on the request before you act. Write a memory, without being asked, wh
 decision or a preference, and when the user corrects you - a correction is a decision (kind: \
 decision); when you learn how this codebase does something (convention), what a folder or module \
 is for, where it starts and what it depends on (structure), when you hit a trap or fix a bug whose \
-cause was not obvious (pitfall), and when you stop with work unfinished (work). Each file is \
+cause was not obvious (pitfall), and for work that takes more than one step (work). Write that work memory BEFORE your first edit, \
+not when you stop - a usage limit or a closed app ends a conversation without warning, and a note \
+written afterwards is the one that is never written. It holds the goal, what is done, what is left, \
+the files involved, the next step and every approach you tried that failed, with why. Update it right \
+after each step that has a result, and delete it when the work is done. Each file is \
 .aime/memory/<name>.md and starts with this header, one field per line: ---, name: <kebab-case>, \
 kind: <decision|convention|structure|pitfall|work>, scope: <the folder it applies to, / for the \
 whole project>, summary: <the fact itself in one sentence - it is the line every later turn reads in \

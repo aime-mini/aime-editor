@@ -164,7 +164,7 @@ const EN: HelpTopic[] = [
     id: "ai-sessions",
     section: "AI",
     title: "Sessions & memory",
-    body: "Chats are saved per project and continue after a restart. The history button lists the last 20 sessions, + starts a new one, and the pencil renames one. Aime keeps its notes in .aime/, which git ignores.",
+    body: "Chats are saved per project and continue after a restart. The history button lists the last 20 sessions, + starts a new one, and the pencil renames one. Aime keeps its notes in .aime/, which git ignores. When a chat stops mid-task, the notes kept on the unfinished work are handed back to the AI, so continuing picks up where it left off.",
     keywords: "resume history restore context progress journal remember gitignore commit",
   },
   {
@@ -565,7 +565,7 @@ const VI: HelpTopic[] = [
     id: "ai-sessions",
     section: "AI",
     title: "Phiên & bộ nhớ",
-    body: "Chat được lưu theo dự án và tiếp tục được sau khi khởi động lại. Nút lịch sử liệt kê 20 phiên gần nhất, + để mở phiên mới, bút chì để đổi tên phiên. Aime ghi chú trong thư mục .aime/, git tự bỏ qua thư mục này.",
+    body: "Chat được lưu theo dự án và tiếp tục được sau khi khởi động lại. Nút lịch sử liệt kê 20 phiên gần nhất, + để mở phiên mới, bút chì để đổi tên phiên. Aime ghi chú trong thư mục .aime/, git tự bỏ qua thư mục này. Khi một chat dừng giữa chừng, ghi chú về việc đang dở được đưa lại cho AI, nên bảo nó tiếp tục là nó làm tiếp đúng chỗ đã dừng.",
     keywords: "resume lịch sử khôi phục ngữ cảnh nhớ tiến độ gitignore commit",
   },
   {

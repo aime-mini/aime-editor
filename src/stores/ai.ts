@@ -5,8 +5,9 @@ import { translate } from "../i18n";
 import { createEventParser, type EventParser } from "../lib/aiParsers";
 import { conversationReplay } from "../lib/conversationReplay";
 import { processNames } from "../lib/processNames";
-import { handOff, type Focus, type HandedIndex } from "../lib/knowledge";
-import { memoryIndexFor } from "../lib/knowledgeStore";
+import { type Focus, type HandedIndex } from "../lib/knowledge";
+import { memoryTurnFor, type MemoryTurn } from "../lib/knowledgeStore";
+import { type PreviousTurn } from "../lib/workNotes";
 import {
   activityAfter,
   appendText,
@@ -463,13 +464,21 @@ async function memoryToHand(
   root: string,
   focus: Focus,
   handed: HandedIndex | null,
-): Promise<{ block: string | null; handed: HandedIndex | null }> {
+  previous: PreviousTurn | null,
+): Promise<MemoryTurn> {
   try {
-    return handOff(await memoryIndexFor(root, focus), handed);
+    return await memoryTurnFor(root, focus, handed, previous);
   } catch (error: unknown) {
     console.warn("the project's memory could not be read:", error);
-    return { block: null, handed };
+    return { block: null, handed, workSignature: "" };
   }
+}
+
+/** What the last turn of this conversation changed and where it left the work notes; null before the first turn. */
+function previousTurnOf(localId: string, earlier: readonly ChatMessage[]): PreviousTurn | null {
+  const last = earlier.at(-1);
+  if (workNotesAtLastTurn?.localId !== localId || last?.role !== "assistant") return null;
+  return { signature: workNotesAtLastTurn.signature, changedFiles: last.changedFiles ?? [] };
 }
 
 /**
@@ -506,6 +515,8 @@ let costBeforeTurn = 0;
 let choiceThisTurn = { model: "", effort: "" };
 /** What the CLI will hold of the memory index once it confirms it took the live turn. */
 let memoryHandedThisTurn: HandedIndex | null = null;
+/** How the work notes stood when the last turn began, and in which conversation. */
+let workNotesAtLastTurn: { localId: string; signature: string } | null = null;
 /** The editor's view the AI was last handed in the turn in flight; a message under the same view goes without it. */
 let viewHandedThisTurn: string | null = null;
 /**
@@ -1308,12 +1319,14 @@ export const useAi = create<AiState>((set, get) => {
         ],
       }));
       await ensureListeners();
+      const localId = get().localId;
       const [memory, checkpoint] = await Promise.all([
-        memoryToHand(cwd, context.focus ?? [], get().memoryHanded),
+        memoryToHand(cwd, context.focus ?? [], get().memoryHanded, previousTurnOf(localId, earlierMessages)),
         checkpointBefore(cwd),
       ]);
       if (generation !== turnGeneration) return;
       memoryHandedThisTurn = memory.handed;
+      workNotesAtLastTurn = { localId, signature: memory.workSignature };
       viewHandedThisTurn = context.view ?? null;
       if (checkpoint !== null) patchLive((m) => ({ ...m, checkpoint }));
 

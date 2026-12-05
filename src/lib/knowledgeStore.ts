@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   INDEX_DIR,
   MEMORY_DIR,
+  handOff,
   memoryBlock,
   memoryIndex,
   parseMemory,
@@ -9,10 +10,11 @@ import {
   renderPages,
   type Evidence,
   type Focus,
+  type HandedIndex,
   type Memory,
-  type MemoryIndex,
 } from "./knowledge";
 import { conventionsLearned } from "./runLearning";
+import { workNotesFor, type PreviousTurn } from "./workNotes";
 
 /**
  * Reading and writing a project's memories (`lib/knowledge.ts`).
@@ -91,10 +93,36 @@ export async function memoryFor(root: string, focus: Focus): Promise<string | nu
   return memoryBlock(memories, focus, evidence);
 }
 
-/** The index a conversation on the files of `focus` holds, or null when the project has no memories. */
-export async function memoryIndexFor(root: string, focus: Focus): Promise<MemoryIndex | null> {
+/** What a turn carries of the project's memory, and what to remember of it for the next turn. */
+export interface MemoryTurn {
+  /** The index lines the conversation lacks, then its work notes; null when there is nothing to say. */
+  block: string | null;
+  /** What the CLI holds of the index once it takes the turn. */
+  handed: HandedIndex | null;
+  /** The work notes as this turn found them; the next turn compares against it. */
+  workSignature: string;
+}
+
+/**
+ * The memory a turn on the files of `focus` is handed, given what its CLI
+ * already holds (`handed`, null for a conversation that holds nothing) and
+ * how the previous turn left the work notes.
+ */
+export async function memoryTurnFor(
+  root: string,
+  focus: Focus,
+  handed: HandedIndex | null,
+  previous: PreviousTurn | null,
+): Promise<MemoryTurn> {
   const { memories, evidence } = await memoriesWithEvidence(root);
-  return memoryIndex(memories, focus, evidence);
+  const index = handOff(memoryIndex(memories, focus, evidence), handed);
+  const notes = workNotesFor({ memories, evidence, freshConversation: handed === null, previous });
+  const block = [index.block, notes.block].filter((part): part is string => part !== null);
+  return {
+    block: block.length === 0 ? null : block.join("\n\n"),
+    handed: index.handed,
+    workSignature: notes.signature,
+  };
 }
 
 /** Every memory of the project, and what each can be checked against. */
