@@ -12,7 +12,7 @@
 const { strict: assert } = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
-const { workspace, fakeClaudeState } = require("../wdio.fake-claude.cjs");
+const { workspace, fakeClaudeState, fakeSessionId } = require("../wdio.fake-claude.cjs");
 const { reloadOnWelcome } = require("../support/welcome.cjs");
 
 const MODE_FILE = path.join(fakeClaudeState, "mode.txt");
@@ -489,7 +489,7 @@ describe("The chat panel while the AI is at work", () => {
     const [, next] = calls().slice(before);
     assert.ok(next.prompt.includes(URGENT), `the next turn did not carry the queued message: ${next.prompt}`);
     const resumed = next.args[next.args.indexOf("--resume") + 1];
-    assert.equal(resumed, "fake-session-1", "the next turn left the conversation it was written in");
+    assert.equal(resumed, fakeSessionId, "the next turn left the conversation it was written in");
     await settle();
     const after = await panel();
     assert.deepEqual(after.queued, [], "the message stayed in the queue");
@@ -511,9 +511,12 @@ describe("The chat panel while the AI is at work", () => {
 
     await until(() => calls().length === before + 2, "the AI was never told that the job ended");
     const [, told] = calls().slice(before);
-    assert.ok(told.prompt.includes(LEFT_RUNNING_ENDED), `the next turn did not say the job ended: ${told.prompt}`);
+    assert.ok(
+      told.prompt.includes(LEFT_RUNNING_ENDED),
+      `the next turn did not say the job ended: ${told.prompt}`,
+    );
     const resumed = told.args[told.args.indexOf("--resume") + 1];
-    assert.equal(resumed, "fake-session-1", "the news went to another conversation");
+    assert.equal(resumed, fakeSessionId, "the news went to another conversation");
     await settle();
     assert.equal((await panel()).leftRunning, null, "the line stayed after the job ended");
   });

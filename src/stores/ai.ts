@@ -21,6 +21,7 @@ import {
 import { formatProviderError } from "../lib/providerErrors";
 import { expectationKey, observe, type ObservedRun, type RanOn } from "../lib/ranOn";
 import { effortsOf, type DiscoveredModel } from "../lib/providers";
+import { notify } from "../lib/flows/notify";
 import { Typewriter } from "../lib/typewriter";
 import { useComposer } from "./composer";
 import { useWorkspace } from "./workspace";
@@ -122,6 +123,12 @@ interface ProviderHealth {
 export type KeyVerdict = "valid" | "rejected" | "unknown";
 
 /** One chat session, persisted per project (schema is owned here, Rust just stores JSON). */
+/** The plan's usage limit as the CLI reported it: when it frees up (epoch ms; null when not said), and whether it has. */
+export interface UsageLimit {
+  resetsAt: number | null;
+  reset: boolean;
+}
+
 export interface StoredSession {
   /** App-side identity — exists before the CLI assigns its own session id. */
   localId: string;
@@ -244,6 +251,7 @@ function freshSessionIdentity() {
     messages: [],
     sessionUsage: EMPTY_USAGE,
     interrupted: false,
+    usageLimit: null,
     memoryHanded: null,
     // What was queued was written for the conversation being left.
     queued: [],
@@ -334,6 +342,12 @@ interface AiState {
    * it up. A turn the user stopped is not one: that was a decision.
    */
   interrupted: boolean;
+  /**
+   * The plan's usage limit refused the last turn. Set from the moment the CLI
+   * says so until the next message goes out; `reset` once the limit has freed
+   * up, which is the moment the person is told and asked to continue.
+   */
+  usageLimit: UsageLimit | null;
   lastError: string | null;
   /** Provider overrides for this session; "" = let the CLI decide. */
   model: string;
@@ -513,6 +527,8 @@ let turnGeneration = 0;
 let costBeforeTurn = 0;
 /** What was picked in Aime for the turn in flight; what the CLI ran on is filed under it. */
 let choiceThisTurn = { model: "", effort: "" };
+/** Waits for the moment a refused turn's usage limit frees up. */
+let limitTimer: ReturnType<typeof setTimeout> | null = null;
 /** What the CLI will hold of the memory index once it confirms it took the live turn. */
 let memoryHandedThisTurn: HandedIndex | null = null;
 /** How the work notes stood when the last turn began, and in which conversation. */
@@ -759,6 +775,32 @@ export const useAi = create<AiState>((set, get) => {
     set((s) => ({ messages: patchLastAssistant(s.messages, patch) }));
   };
 
+  /**
+   * The AI service refused a turn on the plan's usage limit. A limit that runs
+   * out mid-task is the one failure that mends itself, so when it frees up the
+   * person is told and the panel offers to carry on - nothing is sent without
+   * them.
+   */
+  const expectLimitReset = (resetsAt: number | null) => {
+    if (limitTimer !== null) clearTimeout(limitTimer);
+    limitTimer = null;
+    set({ usageLimit: { resetsAt, reset: false } });
+    if (resetsAt === null) return;
+    const localId = get().localId;
+    limitTimer = setTimeout(
+      () => {
+        limitTimer = null;
+        // Another message went out, or another conversation is on screen: this limit is no longer the story.
+        if (get().localId !== localId || get().usageLimit === null) return;
+        set({ usageLimit: { resetsAt, reset: true } });
+        notify(translate("ai.limitResetTitle"), translate("ai.limitResetBody")).catch((error: unknown) => {
+          console.warn("the limit reset could not be announced:", error);
+        });
+      },
+      Math.max(0, resetsAt - Date.now()),
+    );
+  };
+
   const applyUiEvent = (ev: UiAiEvent) => {
     // Progress on a call's input is not part of the transcript, so the text
     // already waiting need not be hurried out for it.
@@ -796,6 +838,9 @@ export const useAi = create<AiState>((set, get) => {
         answerEnded = false;
         moveReadIntoConversation(ev);
         handOverNext();
+        break;
+      case "limit":
+        expectLimitReset(ev.resetsAt ?? null);
         break;
       case "compacted":
         // What the CLI summarised may or may not still hold the index; the
@@ -1135,6 +1180,7 @@ export const useAi = create<AiState>((set, get) => {
     activity: null,
     queued: [],
     interrupted: false,
+    usageLimit: null,
     lastError: null,
     model: "",
     effort: "",
@@ -1311,6 +1357,7 @@ export const useAi = create<AiState>((set, get) => {
         running: true,
         backgroundTasks: [],
         interrupted: false,
+        usageLimit: null,
         activity: { kind: "waiting", since: turnStartedAt },
         messages: [
           ...s.messages,

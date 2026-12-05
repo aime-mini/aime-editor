@@ -83,6 +83,12 @@ export type UiAiEvent =
    * now be a summary or gone, and has to be handed over again.
    */
   | { kind: "compacted" }
+  /**
+   * The AI service refused the turn because the plan's usage limit is used up.
+   * `resetsAt` (epoch milliseconds) is when it frees up again; absent when the
+   * CLI did not say.
+   */
+  | { kind: "limit"; resetsAt?: number }
   | {
       kind: "done";
       /**

@@ -13,7 +13,7 @@ const { strict: assert } = require("node:assert");
 const { reloadOnWelcome } = require("../support/welcome.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
-const { workspace, fakeClaudeState } = require("../wdio.fake-claude.cjs");
+const { workspace, fakeClaudeState, fakeSessionId } = require("../wdio.fake-claude.cjs");
 
 const MODE_FILE = path.join(fakeClaudeState, "mode.txt");
 const CALLS_FILE = path.join(fakeClaudeState, "calls.jsonl");
@@ -259,7 +259,7 @@ describe("A chat turn that is more than one answer, or did not finish", () => {
     const call = lastCall();
     assert.equal(
       call.args[call.args.indexOf("--resume") + 1],
-      "fake-session-1",
+      fakeSessionId,
       "Continue resumed another session",
     );
     assert.ok(call.prompt.includes("Continue where you left off"), `Continue sent "${call.prompt}"`);
@@ -291,6 +291,55 @@ describe("A chat turn that is more than one answer, or did not finish", () => {
     } finally {
       await recordTerminals(false);
     }
+  });
+
+  it("tells the person when a usage limit frees up and carries on only once they say so", async () => {
+    const notice = () =>
+      browser.execute(() => {
+        const box = document.querySelector("div.text-warn");
+        return {
+          text: box?.textContent ?? "",
+          button: box?.querySelector("button")?.textContent?.trim() ?? "",
+          raw: [...document.querySelectorAll("div.text-danger")].map((e) => e.textContent ?? ""),
+        };
+      });
+    const noticeUntil = async (predicate, message) => {
+      let seen = null;
+      await browser
+        .waitUntil(
+          async () => {
+            seen = await notice();
+            return predicate(seen);
+          },
+          { timeout: 20_000, interval: 150 },
+        )
+        .catch(() => assert.fail(`${message} - the panel showed ${JSON.stringify(seen)}`));
+      return seen;
+    };
+
+    const calls = () => fs.readFileSync(CALLS_FILE, "utf8").trim().split("\n").length;
+    playNext("limit");
+    await send("keep going on the migration");
+    const waiting = await noticeUntil(
+      (n) => n.text.includes("resets at"),
+      "the limit never said when it resets",
+    );
+    const callsAtRefusal = calls();
+    assert.equal(waiting.button, "Try now", "before the reset the button is an attempt");
+    assert.deepEqual(waiting.raw, [], `the CLI's raw line is shown beside the notice: ${waiting.raw}`);
+
+    const reset = await noticeUntil(
+      (n) => n.text.includes("has reset"),
+      "the person was never told the limit reset",
+    );
+    assert.equal(reset.button, "Continue");
+    assert.equal(calls(), callsAtRefusal, "nothing may be sent before the person confirms");
+
+    playNext("resume");
+    await (await $("div.text-warn").$("button=Continue")).click();
+    await until((p) => !p.running && p.answerText.includes("Picked up where it stopped."), "no continuation");
+    assert.equal((await notice()).text, "", "the notice stays after the person continued");
+    assert.ok(lastCall().args.includes("--resume"), "the conversation was not carried on in its own session");
   });
 
   it("hands a conversation what the project remembers once, and again when it changes or the CLI compacts", async () => {

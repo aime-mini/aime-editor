@@ -15,6 +15,12 @@ const path = require("node:path");
 // the spec runs in a worker that inherits the launcher's. Set once, here, so
 // both name the same folder.
 process.env.AIME_FAKE_CLAUDE_STATE ??= fs.mkdtempSync(path.join(os.tmpdir(), "aime-fake-claude-"));
+// A session id has to look like one: the app restores a session's transcript
+// before resuming it and refuses anything that is not hex and dashes. The
+// restored transcript goes to a config folder of this run's own, never into
+// the real `~/.claude`.
+process.env.AIME_FAKE_CLAUDE_SESSION ??= "fa4e0000-0000-4000-8000-000000000001";
+process.env.CLAUDE_CONFIG_DIR ??= path.join(process.env.AIME_FAKE_CLAUDE_STATE, "claude-config");
 const fakeDir = path.join(__dirname, "fixtures", "fake-claude");
 if (!(process.env.PATH ?? "").startsWith(fakeDir)) {
   process.env.PATH = `${fakeDir}${path.delimiter}${process.env.PATH ?? ""}`;
@@ -32,3 +38,4 @@ exports.config = {
 };
 exports.workspace = base.workspace;
 exports.fakeClaudeState = process.env.AIME_FAKE_CLAUDE_STATE;
+exports.fakeSessionId = process.env.AIME_FAKE_CLAUDE_SESSION;

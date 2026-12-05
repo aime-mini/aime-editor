@@ -208,6 +208,36 @@ describe("createClaudeParser", () => {
     ).toEqual([{ kind: "compacted" }]);
   });
 
+  // `allowed` as measured on 2.1.337 with every turn; `rejected` with the fields
+  // the CLI wrote to its transcript when a turn hit the five-hour limit.
+  describe("the plan's usage limit", () => {
+    const usage = (status: string, resetsAt?: number) => ({
+      type: "rate_limit_event",
+      rate_limit_info: {
+        status,
+        ...(resetsAt === undefined ? {} : { resetsAt }),
+        rateLimitType: "five_hour",
+        overageStatus: "rejected",
+        overageDisabledReason: "org_level_disabled",
+        isUsingOverage: false,
+      },
+    });
+
+    it("says when a turn was refused and when the limit frees up, in milliseconds", () => {
+      expect(parseClaudeEvent(usage("rejected", 1795504200))).toEqual([
+        { kind: "limit", resetsAt: 1795504200000 },
+      ]);
+    });
+
+    it("still says it was refused when the CLI gave no moment", () => {
+      expect(parseClaudeEvent(usage("rejected"))).toEqual([{ kind: "limit" }]);
+    });
+
+    it("says nothing about the report that comes with every turn", () => {
+      expect(parseClaudeEvent(usage("allowed", 1796457600))).toEqual([]);
+    });
+  });
+
   // Captured with ANTHROPIC_BASE_URL pointed at a closed port (2.1.286).
   describe("the AI service cannot be reached", () => {
     it("says the CLI is retrying, and how far along it is", () => {

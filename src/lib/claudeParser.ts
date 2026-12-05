@@ -87,6 +87,17 @@ interface ClaudeResultLine {
   };
 }
 
+/**
+ * The CLI's report on the plan's usage windows, sent with every turn
+ * (measured on 2.1.337: `status: "allowed"` with the five-hour and seven-day
+ * windows). A turn the service refuses carries `status: "rejected"` and the
+ * moment the window frees up as `resetsAt`, in epoch seconds.
+ */
+interface ClaudeRateLimitLine {
+  type: "rate_limit_event";
+  rate_limit_info?: { status?: string; resetsAt?: number };
+}
+
 /** The CLI's answer to a control request written to its stdin. */
 interface ClaudeControlResponseLine {
   type: "control_response";
@@ -100,6 +111,9 @@ interface ClaudeControlResponseLine {
   };
 }
 
+/** The `rate_limit_info.status` of a turn the service turned away. */
+const REFUSED_STATUS = "rejected";
+
 /** Names the requests that switch a running process (`providers/claude.rs`). */
 const SWITCH_REQUEST_PREFIX = "aime-switch-";
 
@@ -109,6 +123,7 @@ type ClaudeLine =
   | ClaudeAssistantLine
   | ClaudeUserLine
   | ClaudeResultLine
+  | ClaudeRateLimitLine
   | ClaudeControlResponseLine;
 
 function isClaudeLine(raw: unknown): raw is ClaudeLine {
@@ -303,7 +318,9 @@ function parseSwitchAnswer(answer: NonNullable<ClaudeControlResponseLine["respon
   return events;
 }
 
-function parseLine(raw: ClaudeAssistantLine | ClaudeUserLine | ClaudeResultLine): UiAiEvent[] {
+function parseLine(
+  raw: ClaudeAssistantLine | ClaudeUserLine | ClaudeResultLine | ClaudeRateLimitLine,
+): UiAiEvent[] {
   switch (raw.type) {
     case "user": {
       const content = raw.message?.content;
@@ -359,7 +376,15 @@ function parseLine(raw: ClaudeAssistantLine | ClaudeUserLine | ClaudeResultLine)
       return events;
     }
 
-    // Unknown line types (rate_limit_event, future additions) are ignored by design.
+    case "rate_limit_event": {
+      const info = raw.rate_limit_info;
+      if (info?.status !== REFUSED_STATUS) return [];
+      return [
+        { kind: "limit", ...(typeof info.resetsAt === "number" ? { resetsAt: info.resetsAt * 1000 } : {}) },
+      ];
+    }
+
+    // Unknown line types (future additions) are ignored by design.
     default:
       return [];
   }

@@ -171,6 +171,12 @@ const SLOW_COMMAND_MS = 10_000;
 const DETACHED_JOB_MS = 6_000;
 const SIGNED_OUT = "Failed to authenticate: OAuth session expired and could not be refreshed";
 
+/** The line Claude Code wrote when a turn hit the five-hour limit (2.1.337 transcript). */
+const LIMIT_REACHED = "You've hit your 5-hour limit \u00b7 resets 2:10pm (UTC)";
+
+/** How long after the refusal the fake limit frees up; short, so a spec waits it out. */
+const LIMIT_RESET_MS = 4_000;
+
 /** What a flow's AI step says: JSON when asked for one, else prose the executor reads. */
 function stepAnswer(prompt) {
   return prompt.includes("Reply with one JSON value")
@@ -284,7 +290,10 @@ const SCENARIOS = {
    * child of nothing and carries on with the environment it inherited.
    */
   async detached({ say, tool, result }) {
-    tool("toolu_detached", "Bash", { command: "nohup npm test &", description: "Run the tests in the background" });
+    tool("toolu_detached", "Bash", {
+      command: "nohup npm test &",
+      description: "Run the tests in the background",
+    });
     spawn(process.execPath, ["-e", `setTimeout(() => {}, ${DETACHED_JOB_MS})`], {
       detached: true,
       stdio: "ignore",
@@ -358,6 +367,33 @@ const SCENARIOS = {
       parent_tool_use_id: null,
     });
     result(0, 0, { is_error: true, terminal_reason: "api_error", result: SIGNED_OUT });
+    process.exitCode = 1;
+  },
+
+  /**
+   * The plan's usage limit is used up: the report that came with the turn says
+   * `rejected` and when the window frees up (epoch seconds), then the turn
+   * ends in the CLI's own line and exits 1.
+   */
+  async limit({ result }) {
+    emit({
+      type: "rate_limit_event",
+      rate_limit_info: {
+        status: "rejected",
+        resetsAt: Math.ceil((Date.now() + LIMIT_RESET_MS) / 1000),
+        rateLimitType: "five_hour",
+        overageStatus: "rejected",
+        overageDisabledReason: "org_level_disabled",
+        isUsingOverage: false,
+      },
+    });
+    emit({
+      type: "assistant",
+      error: "rate_limit",
+      message: { model: "<synthetic>", role: "assistant", content: [{ type: "text", text: LIMIT_REACHED }] },
+      parent_tool_use_id: null,
+    });
+    result(0, 0, { is_error: true, result: LIMIT_REACHED });
     process.exitCode = 1;
   },
 
@@ -551,7 +587,10 @@ async function main() {
   const mode = fs.readFileSync(modeFile, "utf8").trim();
   record("calls.jsonl", { mode, args, prompt });
   const resumeAt = args.indexOf("--resume");
-  await SCENARIOS[mode](turn(resumeAt === -1 ? "fake-session-1" : args[resumeAt + 1]), prompt);
+  await SCENARIOS[mode](
+    turn(resumeAt === -1 ? process.env.AIME_FAKE_CLAUDE_SESSION : args[resumeAt + 1]),
+    prompt,
+  );
   // Like the real CLI, a conversing turn ends when its input is closed - which
   // the app does at the result; a prompt that still has stdin open would hang
   // here, and that is the check.
