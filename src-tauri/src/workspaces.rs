@@ -46,7 +46,7 @@ use tokio::sync::Notify;
 
 use crate::session::closing;
 use crate::window_cmds::{self, IDEAL_RESTORE};
-use crate::{dap, fs_watch, lsp, terminal};
+use crate::{dap, file_drop, fs_watch, lsp, terminal};
 use remembered::Remembered;
 
 /// The window the app opens with.
@@ -574,6 +574,8 @@ pub async fn workspace_register(
     folder: Option<String>,
 ) -> Result<(), String> {
     let label = webview.label();
+    // The page is up, so the browser has made the windows a drop lands on.
+    file_drop::reclaim_from_webview2(&webview.window());
     let (window, before, alone) = {
         let mut registry = state.lock();
         let window = registry.window_of(label)?;

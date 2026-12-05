@@ -8,6 +8,7 @@ mod dap;
 mod diagnostics;
 mod environment;
 mod exec;
+mod file_drop;
 mod flow_services;
 mod flows;
 mod fs_cmds;
