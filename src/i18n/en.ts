@@ -65,6 +65,7 @@ export const en = {
   "update.failed": "Update failed - see the log.",
 
   "editor.pickFile": "Select a file to open",
+  "editor.dropToOpen": "Drop to open",
   "editor.closeTab": "Close tab",
   "editorTabs.close": "Close",
   "editorTabs.closeOthers": "Close Others",

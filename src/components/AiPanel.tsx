@@ -22,7 +22,6 @@ import {
   SlidersHorizontal,
   Undo2,
 } from "lucide-react";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useT } from "../i18n";
 import { usePathDrag } from "../stores/pathDrag";
@@ -43,6 +42,7 @@ import { ContextMenu } from "./ContextMenu";
 import { SessionHistory } from "./SessionHistory";
 import { Markdown } from "./Markdown";
 import { ResizeHandle } from "./ResizeHandle";
+import { useExternalDrop } from "./useExternalDrop";
 import { capabilitiesOf, effortsOf, modelsOf, type ProviderOption } from "../lib/providers";
 import { autoHints, expectationKey } from "../lib/ranOn";
 import type {
@@ -458,22 +458,6 @@ function EarlierMessages({ count, onShow }: { count: number; onShow: () => void 
   );
 }
 
-/**
- * Whether a drop reported by Tauri landed on the prompt box.
- *
- * Tauri gives the pointer in **physical** pixels while `getBoundingClientRect`
- * answers in CSS pixels, so the ratio has to be divided out - on a 150% display
- * the two differ by half the window, which would make every drop miss.
- */
-function isOverBox(box: HTMLElement | null, point: { x: number; y: number }): boolean {
-  if (box === null) return false;
-  const ratio = window.devicePixelRatio || 1;
-  const x = point.x / ratio;
-  const y = point.y / ratio;
-  const rect = box.getBoundingClientRect();
-  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
-}
-
 export function AiPanel() {
   const {
     messages,
@@ -526,8 +510,8 @@ export function AiPanel() {
   const [caret, setCaret] = useState(0);
   /** Which mention suggestion is selected, or null when the picker is closed. */
   const [mentionIndex, setMentionIndex] = useState<number | null>(null);
-  /** True while a dragged path is over the prompt box, so it says so. */
-  const [dropping, setDropping] = useState(false);
+  /** True while a path dragged out of the file tree is over the prompt box. */
+  const [treeDragOver, setTreeDragOver] = useState(false);
   /** The path being dragged out of the file tree, if any. */
   const treeDrag = usePathDrag((s) => s.path);
   const boxRef = useRef<HTMLDivElement | null>(null);
@@ -682,17 +666,13 @@ export function AiPanel() {
   };
 
   /**
-   * A path dragged out of the file tree, written into the prompt.
+   * A dropped path - from the file tree or from outside Aime - written into
+   * the prompt.
    *
    * The same channel `@` uses: what an AI CLI needs is a path, and dropping a
    * folder is the fastest way to say "read this". Appended rather than
    * inserted at the caret, and with a space after it, so dropping several
    * things in a row builds a list instead of overwriting itself.
-   *
-   * Only drags that began in Aime's own tree are accepted (`DRAG_MIME`).
-   * A file dragged from the desktop cannot be: this window turns Tauri's
-   * native drop handling off so the tree can do its own moves, and without it
-   * the webview is handed a file with no path on disk to give the CLI.
    */
   const dropPath = (path: string) => {
     writeDraft((current) => {
@@ -708,38 +688,10 @@ export function AiPanel() {
     });
   };
 
-  /**
-   * Files and folders dropped from outside Aime - Explorer, Finder, a desktop.
-   *
-   * Tauri delivers these with their paths on disk, which no webview does: the
-   * DOM drop event hands over a `File` whose path is deliberately hidden, and
-   * a path is the one thing an AI CLI can act on. The drop only counts when it
-   * lands on the prompt box itself, so dropping a folder on the editor still
-   * means what it means there.
-   */
-  useEffect(() => {
-    const stop = getCurrentWebview().onDragDropEvent((event) => {
-      if (event.payload.type === "over") {
-        setDropping(isOverBox(boxRef.current, event.payload.position));
-        return;
-      }
-      if (event.payload.type === "leave") {
-        setDropping(false);
-        return;
-      }
-      const wanted = isOverBox(boxRef.current, event.payload.position);
-      setDropping(false);
-      if (!wanted) return;
-      for (const path of event.payload.paths) dropPath(path);
-    });
-    return () => {
-      void stop.then((unlisten) => {
-        unlisten();
-      });
-    };
-    // Subscribed once. `dropPath` only appends to the prompt, so re-running
-    // this on every keystroke would drop events for nothing.
-  }, []);
+  const externalDragOver = useExternalDrop(boxRef, (paths) => {
+    for (const path of paths) dropPath(path);
+  });
+  const dropping = treeDragOver || externalDragOver;
 
   /**
    * Files or a folder chosen from anywhere on this machine.
@@ -1138,13 +1090,13 @@ export function AiPanel() {
               <div
                 ref={boxRef}
                 onPointerEnter={() => {
-                  if (treeDrag !== null) setDropping(true);
+                  if (treeDrag !== null) setTreeDragOver(true);
                 }}
                 onPointerLeave={() => {
-                  setDropping(false);
+                  setTreeDragOver(false);
                 }}
                 onPointerUp={() => {
-                  setDropping(false);
+                  setTreeDragOver(false);
                   if (treeDrag !== null) dropPath(treeDrag);
                 }}
                 className={`flex min-h-0 flex-1 items-stretch gap-1.5 rounded-lg border bg-elevated px-2 py-1.5 focus-within:border-accent ${

@@ -67,6 +67,7 @@ export const vi: Record<TranslationKey, string> = {
   "update.failed": "Cập nhật thất bại - xem log.",
 
   "editor.pickFile": "Chọn một file để mở",
+  "editor.dropToOpen": "Thả để mở",
   "editor.closeTab": "Đóng tab",
   "editorTabs.close": "Đóng",
   "editorTabs.closeOthers": "Đóng các tab khác",

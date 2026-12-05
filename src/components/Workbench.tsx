@@ -4,6 +4,7 @@ import { Bot, SquareTerminal } from "lucide-react";
 import { useT } from "../i18n";
 import { AiPanel } from "./AiPanel";
 import { BottomPanel } from "./BottomPanel";
+import { EditorDropZone } from "./EditorDropZone";
 import { EditorPane } from "./EditorPane";
 import { ResizeHandle } from "./ResizeHandle";
 import { Sidebar, SidebarRail } from "./Sidebar";
@@ -108,7 +109,9 @@ export default function Workbench() {
       <Panel id="editor" order={2} minSize={30}>
         <PanelGroup direction="vertical" autoSaveId="aime-editor-stack">
           <Panel id="editor-pane" order={1} minSize={25}>
-            <EditorPane />
+            <EditorDropZone>
+              <EditorPane />
+            </EditorDropZone>
           </Panel>
           <ResizeHandle horizontal />
           <Panel
