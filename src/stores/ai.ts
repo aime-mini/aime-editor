@@ -1088,6 +1088,9 @@ export const useAi = create<AiState>((set, get) => {
     useComposer.getState().prepend(queued.map((item) => item.text).join("\n\n"));
   };
 
+  /** The turn being written, when it is the run `runId`. */
+  const liveTurn = (runId: string) => (get().runId === runId ? { runId, localId: get().localId } : null);
+
   /**
    * Takes in news of what a finished turn left running. Running processes
    * are shown; once the last one ends, the AI is told in the turn's session -
@@ -1096,11 +1099,13 @@ export const useAi = create<AiState>((set, get) => {
   const followLeftRunning = ({ run_id: runId, processes }: LeftRunningPayload) => {
     const followed = get().leftRunning;
     if (processes.length > 0) {
+      // A turn whose CLI stays up for a background task is followed while it runs.
+      const turn = lastEnded?.runId === runId ? lastEnded : liveTurn(runId);
       if (followed?.runId === runId) {
         set({ leftRunning: { ...followed, processes } });
-      } else if (lastEnded?.runId === runId) {
+      } else if (turn !== null) {
         if (followed !== null) void invoke("ai_unfollow", { runId: followed.runId });
-        set({ leftRunning: { ...lastEnded, processes } });
+        set({ leftRunning: { ...turn, processes } });
       }
       return;
     }

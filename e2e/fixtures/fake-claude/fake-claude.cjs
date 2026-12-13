@@ -14,7 +14,7 @@
  * turn. The folder lives outside the repository: a file written inside it
  * makes Vite reload the page under test.
  */
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -265,6 +265,19 @@ function compilerAnswer(prompt) {
   return null;
 }
 
+/**
+ * Starts a job the way a shell's `&` does: through a shell that exits at once,
+ * so the job is nobody's child by the time the turn ends and carries on with
+ * the environment it inherited.
+ */
+function leaveJobRunning() {
+  const job = `setTimeout(() => {}, ${DETACHED_JOB_MS})`;
+  const shell = `require("node:child_process")
+    .spawn(process.execPath, ["-e", ${JSON.stringify(job)}], { detached: true, stdio: "ignore", windowsHide: true })
+    .unref()`;
+  spawnSync(process.execPath, ["-e", shell], { stdio: "ignore", windowsHide: true });
+}
+
 const SCENARIOS = {
   /**
    * A dev server left running in the background: the
@@ -294,13 +307,30 @@ const SCENARIOS = {
       command: "nohup npm test &",
       description: "Run the tests in the background",
     });
-    spawn(process.execPath, ["-e", `setTimeout(() => {}, ${DETACHED_JOB_MS})`], {
-      detached: true,
-      stdio: "ignore",
-      windowsHide: true,
-    }).unref();
+    leaveJobRunning();
     say("The tests are running in the background; I will report once they finish.");
     result(0, 0.05);
+  },
+
+  /**
+   * The same job left behind while the CLI stays up for a task it tracks, so
+   * it is still running when the job ends: the news has to reach it there.
+   */
+  async detachedBeside({ say, tool, system, result }) {
+    system("background_tasks_changed", {
+      tasks: [{ task_id: "s1", task_type: "local_bash", description: SERVER_TASK }],
+    });
+    tool("toolu_detached_beside", "Bash", {
+      command: "nohup npm test &",
+      description: "Run the tests in the background",
+    });
+    leaveJobRunning();
+    say("The tests are running in the background; I will report once they finish.");
+    result(0, 0.05);
+    while (handed.length === 0) await pause(50);
+    takeUp();
+    say("Noted, the tests are done.");
+    result(1, 0.1);
   },
 
   async server({ say, system, result }) {

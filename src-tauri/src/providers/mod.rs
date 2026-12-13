@@ -297,6 +297,12 @@ struct InputGate {
 }
 
 impl InputGate {
+    /// Whether the CLI has answered and stays open for a task it tracks: the
+    /// state in which a job the AI detached would go unwatched.
+    fn waits_on_background(&self) -> bool {
+        self.answered && self.background > 0
+    }
+
     /// Takes in one stdout line. `Some(read)` when the input may close - if
     /// those are all the messages that were written (`close_input_once_read`).
     fn closes_after(&mut self, adapter: &dyn Adapter, event: &Value) -> Option<usize> {
@@ -424,12 +430,16 @@ pub async fn ai_send_prompt(
         tauri::async_runtime::spawn(async move {
             let mut lines = BufReader::new(stdout).lines();
             let mut gate = InputGate::default();
+            let mut was_waiting = false;
             let code: Option<i32>;
             let mut stopped = false;
             loop {
                 tokio::select! {
                     _ = &mut kill_rx => {
                         crate::exec::end_tree(&mut child, pid).await;
+                        if let Some(s) = app.try_state::<ProviderState>() {
+                            s.followed.stop(&run_id);
+                        }
                         left_running::end(&run_id).await;
                         code = None;
                         stopped = true;
@@ -446,6 +456,14 @@ pub async fn ai_send_prompt(
                                     if let Some(read) = gate.closes_after(adapter.as_ref(), &event) {
                                         close_input_once_read(&app, &run_id, read);
                                     }
+                                    let waiting = gate.waits_on_background();
+                                    if waiting && !was_waiting {
+                                        let (app, run_id) = (app.clone(), run_id.clone());
+                                        tauri::async_runtime::spawn(async move {
+                                            left_running::follow(&app, &run_id, pid).await;
+                                        });
+                                    }
+                                    was_waiting = waiting;
                                 }
                                 let _ = app.emit("ai:stream", StreamPayload { run_id: run_id.clone(), event });
                             }
@@ -487,7 +505,7 @@ pub async fn ai_send_prompt(
                 },
             );
             if !stopped {
-                left_running::follow(&app, &run_id).await;
+                left_running::follow(&app, &run_id, pid).await;
             }
         });
     }

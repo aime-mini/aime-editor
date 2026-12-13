@@ -44,8 +44,13 @@ const DETACHED_JOB_OUTLIVED_MS = 10_000;
 const playNext = (scenario) => fs.writeFileSync(MODE_FILE, scenario);
 const lines = (file) =>
   fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split("\n").map(JSON.parse) : [];
-/** One entry per CLI process started. */
-const calls = () => lines(CALLS_FILE);
+/** How every question the app asks the CLI on its own (the build commands of a project, say) ends. */
+const APP_QUESTION = "Answer with ONLY this JSON";
+/**
+ * One entry per chat turn started. The app also puts questions of its own to
+ * the CLI, at moments no test controls; those are not the chat's turns.
+ */
+const calls = () => lines(CALLS_FILE).filter((call) => !call.prompt.includes(APP_QUESTION));
 /** Each message the CLI took up during a turn, in order. */
 const steered = () => lines(STEERED_FILE);
 /** Each handed message the CLI took back before the AI read it. */
@@ -519,6 +524,28 @@ describe("The chat panel while the AI is at work", () => {
     assert.equal(resumed, fakeSessionId, "the news went to another conversation");
     await settle();
     assert.equal((await panel()).leftRunning, null, "the line stayed after the job ended");
+  });
+
+  it("follows a job the AI left beside a task its CLI keeps running, and tells the AI in the turn that goes on", async () => {
+    playNext("detachedBeside");
+    const before = calls().length;
+    const taken = steered().length;
+    await type("run the tests while the server runs");
+    const following = await until(
+      (p) => p.leftRunning !== null,
+      "nothing was followed while the CLI went on for its task",
+    );
+    assert.match(following.leftRunning, /node/i, "the line does not name the job that runs on");
+    assert.ok(following.running, "the turn ended although its CLI still runs a task");
+
+    await until(
+      () => steered().slice(taken).some((entry) => entry.text.includes(LEFT_RUNNING_ENDED)),
+      "the AI was never told, in the turn still running, that the job ended",
+    );
+    assert.equal(calls().length, before + 1, "the news started a process of its own");
+
+    await (await $('button[title="Stop"]')).click();
+    await until((p) => !p.running, "Stop did not end the turn the task kept going");
   });
 
   it("stops following when asked: the job runs on and the AI is not told", async () => {

@@ -15,6 +15,12 @@
 //! alive carrying it once the CLI has exited is what the turn left running.
 //! Aime follows those processes until the last one ends, so that the AI can be
 //! told, and Stop ends them along with the turn.
+//!
+//! The CLI does not always exit once it has answered: it stays for as long as
+//! a task it tracks (a `Monitor`, a dev server) runs. A job the AI detached in
+//! the meantime is then no one's to watch, so following starts at the answer
+//! and, while the CLI lives, counts only what is not its own - a process whose
+//! ancestry does not lead back to the CLI.
 
 use super::ProviderState;
 use serde::Serialize;
@@ -22,7 +28,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::sync::Mutex;
 use std::time::Duration;
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use sysinfo::{Pid, Process, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::process::Command;
 
@@ -37,6 +43,11 @@ const FOLLOW_INTERVAL: Duration = Duration::from_secs(2);
 /// The window every console program on Windows is given. It lives exactly as
 /// long as the program it serves, and is nothing the AI started.
 const CONSOLE_HOST: &str = "conhost.exe";
+
+/// How many parents are followed up from a process before its ancestry is
+/// given up on: far more than any real process tree is deep, and a bound for a
+/// parent id that was reused into a loop.
+const MAX_ANCESTRY: usize = 64;
 
 /// A process a turn left running, as the panel names it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -62,8 +73,9 @@ impl Followed {
         self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn start(&self, run_id: &str) {
-        self.runs().insert(run_id.to_owned());
+    /// Whether this call began following the turn: false when it already is followed.
+    fn start(&self, run_id: &str) -> bool {
+        self.runs().insert(run_id.to_owned())
     }
 
     fn contains(&self, run_id: &str) -> bool {
@@ -81,23 +93,43 @@ pub(crate) fn mark(command: &mut Command, run_id: &str) {
     command.env(TURN_MARK, run_id);
 }
 
+/// Whether `process` descends from `cli` - what the CLI itself started and
+/// still tracks. A parent that has exited is not in the process table, which
+/// ends the walk: what an exited shell started is nobody's descendant.
+fn descends_from(system: &System, process: &Process, cli: Pid) -> bool {
+    let mut parent = process.parent();
+    for _ in 0..MAX_ANCESTRY {
+        let Some(pid) = parent else {
+            return false;
+        };
+        if pid == cli {
+            return true;
+        }
+        parent = system.process(pid).and_then(Process::parent);
+    }
+    false
+}
+
 /// The processes alive now that carry the turn's mark, in pid order so that
-/// two looks at an unchanged set compare equal.
+/// two looks at an unchanged set compare equal. With `cli` given, that process
+/// and what descends from it while it lives are left out: they are the CLI's own.
 ///
 /// `system` is kept between looks by a caller that looks repeatedly: each
 /// process's environment is read once, when it is first seen, and only the
 /// list of processes is taken again.
-fn look(system: &mut System, run_id: &str) -> Vec<LeftProcess> {
+fn look(system: &mut System, run_id: &str, cli: Option<Pid>) -> Vec<LeftProcess> {
     system.refresh_processes_specifics(
         ProcessesToUpdate::All,
         true,
         ProcessRefreshKind::nothing().with_environ(UpdateKind::OnlyIfNotSet),
     );
     let mark = OsString::from(format!("{TURN_MARK}={run_id}"));
+    let cli = cli.filter(|pid| system.process(*pid).is_some());
     let mut left: Vec<LeftProcess> = system
         .processes()
         .iter()
         .filter(|(_, process)| process.environ().contains(&mark))
+        .filter(|(pid, process)| cli.is_none_or(|cli| **pid != cli && !descends_from(system, process, cli)))
         .map(|(pid, process)| LeftProcess {
             pid: pid.as_u32(),
             name: process.name().to_string_lossy().into_owned(),
@@ -108,15 +140,26 @@ fn look(system: &mut System, run_id: &str) -> Vec<LeftProcess> {
     left
 }
 
+/// What one look found, and whether the CLI was still running during it.
+struct Sighting {
+    left: Vec<LeftProcess>,
+    cli_alive: bool,
+}
+
 /// `look`, off the async runtime: reading every process's environment is
 /// blocking work.
-async fn look_off_runtime(system: System, run_id: &str) -> Result<(System, Vec<LeftProcess>), String> {
+async fn look_off_runtime(
+    system: System,
+    run_id: &str,
+    cli: Option<Pid>,
+) -> Result<(System, Sighting), String> {
     let looking = {
         let run_id = run_id.to_owned();
         tokio::task::spawn_blocking(move || {
             let mut system = system;
-            let left = look(&mut system, &run_id);
-            (system, left)
+            let left = look(&mut system, &run_id, cli);
+            let cli_alive = cli.is_some_and(|pid| system.process(pid).is_some());
+            (system, Sighting { left, cli_alive })
         })
     };
     looking
@@ -124,32 +167,47 @@ async fn look_off_runtime(system: System, run_id: &str) -> Result<(System, Vec<L
         .map_err(|err| format!("could not look for what turn {run_id} left running: {err}"))
 }
 
-/// Follows what a finished turn left running until the last of it ends, or
-/// until the frontend stops following (`ai_unfollow`). Each change is told as
-/// `ai:left-running`, the end as an empty list; a turn that left nothing
-/// behind is not mentioned at all.
-pub(crate) async fn follow(app: &AppHandle, run_id: &str) {
+/// Follows what a turn left running until the last of it ends and the CLI is
+/// gone, or until the frontend stops following (`ai_unfollow`). Each change is
+/// told as `ai:left-running`, the end as an empty list; a turn that left
+/// nothing behind is not mentioned at all.
+///
+/// A CLI that is still running (`cli`) is watched along with its leftovers: a
+/// job may be left at any time before it exits, so the end of one is not the
+/// end of following.
+pub(crate) async fn follow(app: &AppHandle, run_id: &str, cli: Option<u32>) {
     let Some(state) = app.try_state::<ProviderState>() else {
         return;
     };
-    state.followed.start(run_id);
+    if !state.followed.start(run_id) {
+        return;
+    }
+    let cli = cli.map(Pid::from_u32);
     let mut system = System::new();
     let mut told: Vec<LeftProcess> = Vec::new();
+    let mut cli_was_alive = false;
     loop {
         tokio::time::sleep(FOLLOW_INTERVAL).await;
         if !state.followed.contains(run_id) {
             return;
         }
-        let left = match look_off_runtime(system, run_id).await {
-            Ok((kept, left)) => {
+        let Sighting { left, cli_alive } = match look_off_runtime(system, run_id, cli).await {
+            Ok((kept, sighting)) => {
                 system = kept;
-                left
+                sighting
             }
             Err(err) => {
                 eprintln!("[left_running] {err}");
                 break;
             }
         };
+        // The look in which the CLI is found gone still sees the helpers it is
+        // tearing down; the next one, an interval later, sees what stayed.
+        let just_exited = cli_was_alive && !cli_alive;
+        cli_was_alive = cli_alive;
+        if just_exited {
+            continue;
+        }
         if left != told {
             let payload = LeftRunningPayload {
                 run_id: run_id.to_owned(),
@@ -159,7 +217,7 @@ pub(crate) async fn follow(app: &AppHandle, run_id: &str) {
                 eprintln!("[left_running] could not tell what turn {run_id} left running: {err}");
             }
         }
-        if left.is_empty() {
+        if left.is_empty() && !cli_alive {
             break;
         }
         told = left;
@@ -181,7 +239,7 @@ pub(crate) async fn end(run_id: &str) {
 
 fn end_now(run_id: &str) {
     let mut system = System::new();
-    for left in look(&mut system, run_id) {
+    for left in look(&mut system, run_id, None) {
         let ended = system
             .process(Pid::from_u32(left.pid))
             .is_some_and(|process| process.kill());
@@ -245,7 +303,7 @@ mod tests {
         let mut system = System::new();
         let mut left = Vec::new();
         for _ in 0..50 {
-            left = look(&mut system, run_id);
+            left = look(&mut system, run_id, None);
             if done(&left) {
                 break;
             }
@@ -281,7 +339,7 @@ mod tests {
         let run_id = test_run("finished");
         run_marked(&run_id, "echo done").await;
         let mut system = System::new();
-        assert_eq!(look(&mut system, &run_id), Vec::new());
+        assert_eq!(look(&mut system, &run_id, None), Vec::new());
     }
 
     #[tokio::test]
@@ -293,7 +351,88 @@ mod tests {
         assert!(!left.is_empty(), "the job was not started");
 
         let mut system = System::new();
-        assert_eq!(look(&mut system, &format!("{run_id}0")), Vec::new());
+        assert_eq!(look(&mut system, &format!("{run_id}0"), None), Vec::new());
+        end(&run_id).await;
+    }
+
+    /// A stand-in for the CLI: a marked process that stays alive with a marked child of its own.
+    fn start_cli_with_child(run_id: &str) -> tokio::process::Child {
+        #[cfg(target_os = "windows")]
+        let mut cli = {
+            let mut cli = Command::new("powershell");
+            cli.args(["-NoProfile", "-Command", "ping.exe -n 60 127.0.0.1 > $null"]);
+            cli
+        };
+        #[cfg(not(target_os = "windows"))]
+        let mut cli = {
+            let mut cli = Command::new("sh");
+            // The trailing command keeps the shell from replacing itself with `sleep`.
+            cli.args(["-c", "sleep 60; true"]);
+            cli
+        };
+        mark(&mut cli, run_id);
+        cli.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .expect("the stand-in CLI should have started")
+    }
+
+    #[tokio::test]
+    async fn while_the_cli_lives_only_what_is_not_its_own_is_left_behind() {
+        let run_id = test_run("beside");
+        let mut cli = start_cli_with_child(&run_id);
+        let cli_pid = Pid::from_u32(cli.id().expect("the stand-in CLI has a pid"));
+        let own = look_until(&run_id, |left| left.len() >= 2).await;
+        assert!(
+            own.len() >= 2,
+            "the stand-in CLI and its child were not found: {own:?}"
+        );
+
+        let (script, _) = background_job();
+        run_marked(&run_id, script).await;
+        let all = look_until(&run_id, |left| left.len() > own.len()).await;
+        let orphan: Vec<u32> = all
+            .iter()
+            .map(|process| process.pid)
+            .filter(|pid| own.iter().all(|process| process.pid != *pid))
+            .collect();
+        assert_eq!(
+            orphan.len(),
+            1,
+            "the job its shell left behind was not found: {all:?}"
+        );
+
+        let mut system = System::new();
+        let beside: Vec<u32> = look(&mut system, &run_id, Some(cli_pid))
+            .iter()
+            .map(|process| process.pid)
+            .collect();
+        assert_eq!(beside, orphan, "only the orphan is not the CLI's own");
+
+        cli.kill().await.expect("the stand-in CLI should have ended");
+        end(&run_id).await;
+    }
+
+    #[tokio::test]
+    async fn once_the_cli_has_exited_everything_it_left_counts() {
+        let run_id = test_run("exited");
+        let mut cli = start_cli_with_child(&run_id);
+        let cli_pid = Pid::from_u32(cli.id().expect("the stand-in CLI has a pid"));
+        let own = look_until(&run_id, |left| left.len() >= 2).await;
+        assert!(
+            own.len() >= 2,
+            "the stand-in CLI and its child were not found: {own:?}"
+        );
+
+        cli.kill().await.expect("the stand-in CLI should have ended");
+        let mut system = System::new();
+        let left = look(&mut system, &run_id, Some(cli_pid));
+        assert!(
+            !left.is_empty(),
+            "the child of an exited CLI was taken for the CLI's own"
+        );
         end(&run_id).await;
     }
 }
