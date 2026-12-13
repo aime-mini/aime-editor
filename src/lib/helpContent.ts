@@ -128,7 +128,7 @@ const EN: HelpTopic[] = [
     id: "ai-chat",
     section: "AI",
     title: "Chat with the AI",
-    body: "Type a prompt and press Enter (Shift+Enter for a new line). The AI reads and edits the project and runs commands; its steps appear as chips you can expand. It automatically sees the open file, your selection and what is on screen. The line under the chat shows what it is doing, and each turn ends with its cost and duration. Stop cancels a turn; Continue resumes an interrupted one. You can send more messages while it works: they wait in line and can be taken back (x), edited (pencil) or sent now (arrow). When the AI starts a job and ends its turn, the chat follows that job and tells the AI once it finishes. File and folder names in answers are clickable.",
+    body: "Type a prompt and press Enter (Shift+Enter for a new line). The AI reads and edits the project and runs commands; its steps appear as chips you can expand. It automatically sees the open file, your selection and what is on screen. The line under the chat shows what it is doing; a very long conversation is summarised automatically by the CLI to keep it fast and cheap, and each turn ends with its cost and duration. Stop cancels a turn; Continue resumes an interrupted one. You can send more messages while it works: they wait in line and can be taken back (x), edited (pencil) or sent now (arrow). When the AI starts a job and ends its turn, the chat follows that job and tells the AI once it finishes. File and folder names in answers are clickable.",
     keywords:
       "prompt send agent tool steps subagent background stop continue resume interrupted queue queued message take back edit send now link file folder",
   },
@@ -529,7 +529,7 @@ const VI: HelpTopic[] = [
     id: "ai-chat",
     section: "AI",
     title: "Chat với AI",
-    body: "Gõ prompt rồi Enter (Shift+Enter để xuống dòng). AI đọc, sửa dự án và chạy lệnh; các bước hiện thành chip bấm vào để xem. AI tự thấy file đang mở, đoạn đang chọn và những gì đang hiện trên màn hình. Dòng dưới khung chat cho biết AI đang làm gì, cuối mỗi lượt có chi phí và thời gian. Dừng để huỷ lượt; Tiếp tục để chạy tiếp lượt bị ngắt. Có thể gửi thêm tin trong lúc AI làm: tin xếp hàng chờ, có thể rút lại (x), sửa (bút chì) hoặc gửi ngay (mũi tên). Khi AI chạy một việc rồi kết thúc lượt, khung chat tự theo dõi việc đó và báo AI khi nó xong. Tên file và thư mục trong câu trả lời bấm vào được.",
+    body: "Gõ prompt rồi Enter (Shift+Enter để xuống dòng). AI đọc, sửa dự án và chạy lệnh; các bước hiện thành chip bấm vào để xem. AI tự thấy file đang mở, đoạn đang chọn và những gì đang hiện trên màn hình. Dòng dưới khung chat cho biết AI đang làm gì; cuộc trò chuyện rất dài được CLI tự tóm tắt để nhanh và rẻ, cuối mỗi lượt có chi phí và thời gian. Dừng để huỷ lượt; Tiếp tục để chạy tiếp lượt bị ngắt. Có thể gửi thêm tin trong lúc AI làm: tin xếp hàng chờ, có thể rút lại (x), sửa (bút chì) hoặc gửi ngay (mũi tên). Khi AI chạy một việc rồi kết thúc lượt, khung chat tự theo dõi việc đó và báo AI khi nó xong. Tên file và thư mục trong câu trả lời bấm vào được.",
     keywords:
       "prompt gửi agent tool bước subagent chạy nền dừng tiếp tục bị ngắt hàng chờ xếp hàng rút lại sửa gửi ngay link đường dẫn mở file thư mục",
   },
