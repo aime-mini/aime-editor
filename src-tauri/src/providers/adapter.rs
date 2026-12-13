@@ -242,6 +242,12 @@ pub trait Adapter: Send + Sync {
         Vec::new()
     }
 
+    /// What the probe's output says that changes when a sign-in is done, for a
+    /// CLI that keeps its credentials where no file shows it (a keychain).
+    fn sign_in_marker(&self, _probe_stdout: &str) -> Option<String> {
+        None
+    }
+
     /// Reads the probe's outcome. Most CLIs answer with their exit code;
     /// adapters whose CLI reports a signed-out state on exit 0 override this.
     fn is_signed_in(&self, exit_ok: bool, _stdout: &str) -> bool {

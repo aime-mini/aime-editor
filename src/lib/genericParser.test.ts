@@ -45,4 +45,16 @@ describe("createGenericParser", () => {
   it("reports no session for a CLI configured without the field", () => {
     expect(createGenericParser("jsonl", "content", "")(INIT)).toEqual([{ kind: "ran-on", model: "auto" }]);
   });
+
+  it("reports a failure line, and a limit when its message says one is used up", () => {
+    const parse = createGenericParser("jsonl", "content", "session_id");
+    expect(parse({ type: "error", severity: "error", message: "Something broke" })).toEqual([
+      { kind: "error", message: "Something broke" },
+    ]);
+    const message = "You have exhausted your daily quota on this model.";
+    expect(parse({ type: "result", status: "error", error: { type: "Error", message } })).toEqual([
+      { kind: "limit" },
+      { kind: "error", message },
+    ]);
+  });
 });

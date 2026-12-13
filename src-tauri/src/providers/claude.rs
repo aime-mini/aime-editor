@@ -363,6 +363,14 @@ impl Adapter for ClaudeAdapter {
         Some(&["auth", "status"])
     }
 
+    /// Measured on 2.1.x: `loginExpiresAt` moves when a login is done and stays
+    /// put when the CLI refreshes its token (the credentials file was rewritten
+    /// three days after the login its status still dated).
+    fn sign_in_marker(&self, probe_stdout: &str) -> Option<String> {
+        let status: Value = serde_json::from_str(probe_stdout).ok()?;
+        status.get("loginExpiresAt")?.as_str().map(str::to_owned)
+    }
+
     fn sign_in_files(&self) -> Vec<std::path::PathBuf> {
         vec![super::ran_on::claude_home().join(CREDENTIALS_FILE)]
     }

@@ -1,3 +1,4 @@
+import { failureEvents as failure } from "./limitWording";
 import { truncateDetail, type UiAiEvent } from "./types";
 
 /**
@@ -130,7 +131,7 @@ export function createCodexParser(): (raw: unknown) => UiAiEvent[] {
       return textDelta(itemId, lastMessage);
     }
     if (item.type === "error") {
-      return item.message ? [{ kind: "error", message: item.message }] : [];
+      return item.message ? failure(item.message) : [];
     }
     // Reasoning and plan items are the agent's scratch pad — deliberately not
     // shown, so the transcript stays the conversation the user had; that the
@@ -181,10 +182,10 @@ export function createCodexParser(): (raw: unknown) => UiAiEvent[] {
         ];
 
       case "turn.failed":
-        return raw.error?.message ? [{ kind: "error", message: raw.error.message }] : [];
+        return raw.error?.message ? failure(raw.error.message) : [];
 
       case "error":
-        return raw.message ? [{ kind: "error", message: raw.message }] : [];
+        return raw.message ? failure(raw.message) : [];
 
       // Unknown event types (future additions) are ignored by design.
       default:

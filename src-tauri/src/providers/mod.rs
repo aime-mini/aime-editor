@@ -812,10 +812,10 @@ pub struct ProviderHealth {
     pub api_key: bool,
     /// True when a key is stored but paused: the CLI runs on its own sign-in.
     pub api_key_paused: bool,
-    /// When the CLI's sign-in files were last rewritten, in milliseconds since
-    /// the epoch; changes when a sign-in is done. `None` when there is no
-    /// such file to look at.
-    pub sign_in_stamp: Option<u64>,
+    /// Changes when a sign-in is done: when the CLI's sign-in files were last
+    /// rewritten, and what its status says moves with a login. `None` when
+    /// there is neither to look at.
+    pub sign_in_stamp: Option<String>,
 }
 
 /// When the newest of `files` was last written, in milliseconds since the epoch.
@@ -826,6 +826,20 @@ fn newest_write(files: &[std::path::PathBuf]) -> Option<u64> {
         .filter_map(|written| written.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|since_epoch| u64::try_from(since_epoch.as_millis()).unwrap_or(u64::MAX))
         .max()
+}
+
+/// The sign-in stamp: the newest write of the sign-in files and the status's
+/// own marker, each when there is one.
+fn sign_in_stamp(files: &[std::path::PathBuf], marker: Option<String>) -> Option<String> {
+    let written = newest_write(files);
+    if written.is_none() && marker.is_none() {
+        return None;
+    }
+    Some(format!(
+        "{}|{}",
+        written.map(|ms| ms.to_string()).unwrap_or_default(),
+        marker.unwrap_or_default()
+    ))
 }
 
 /// Availability + sign-in probe (`<cli> --version`, then the adapter's auth
@@ -859,9 +873,11 @@ pub async fn provider_health(app: AppHandle, provider_id: String) -> Result<Prov
 
     // The probe runs with the key injected, so it answers about the environment
     // the next turn will actually get.
-    let mut signed_in = probe_auth(&app, adapter.as_ref(), &provider_id)
-        .await
-        .map(|(exit_ok, stdout)| adapter.is_signed_in(exit_ok, &stdout));
+    let probed = probe_auth(&app, adapter.as_ref(), &provider_id).await;
+    let marker = probed
+        .as_ref()
+        .and_then(|(_, stdout)| adapter.sign_in_marker(stdout));
+    let mut signed_in = probed.map(|(exit_ok, stdout)| adapter.is_signed_in(exit_ok, &stdout));
     // No probe at all (every configured CLI): then the stored key is the only
     // credential Aime knows of, and it is a real one.
     if signed_in.is_none() && api_key {
@@ -875,7 +891,7 @@ pub async fn provider_health(app: AppHandle, provider_id: String) -> Result<Prov
         login_command,
         api_key,
         api_key_paused,
-        sign_in_stamp: newest_write(&adapter.sign_in_files()),
+        sign_in_stamp: sign_in_stamp(&adapter.sign_in_files(), marker),
     })
 }
 
@@ -1011,6 +1027,16 @@ mod tests {
             "a rewrite did not move the stamp: {first} then {second}"
         );
         std::fs::remove_dir_all(&folder).expect("the folder should be removed");
+    }
+
+    #[test]
+    fn the_status_of_a_keychain_login_still_tells_a_sign_in_apart() {
+        let before = r#"{"loggedIn":true,"loginExpiresAt":"2027-01-09T18:55:34.039Z"}"#;
+        let after = r#"{"loggedIn":true,"loginExpiresAt":"2027-02-01T08:00:00.000Z"}"#;
+        let stamp = |status: &str| sign_in_stamp(&[], claude::ClaudeAdapter.sign_in_marker(status));
+        assert_ne!(stamp(before), stamp(after));
+        assert_eq!(stamp(before), stamp(before));
+        assert_eq!(stamp(r#"{"loggedIn":false}"#), None);
     }
 
     /// The lines Claude 2.1.309 printed around a server started with

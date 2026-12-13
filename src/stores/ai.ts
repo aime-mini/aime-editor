@@ -115,7 +115,7 @@ interface ProviderHealth {
   version: string | null;
   signedIn: boolean | null;
   loginCommand: string;
-  signInStamp: number | null;
+  signInStamp: string | null;
   /** An API key is configured in Aime for this provider, and in use. */
   apiKey: boolean;
   /** A key is stored but paused: the CLI runs on its own sign-in. */
@@ -386,11 +386,12 @@ interface AiState {
   /** null = the CLI offers no sign-in probe, so nothing may be claimed. */
   signedIn: boolean | null;
   /**
-   * When the CLI's sign-in files were last rewritten; null when it has none to
-   * look at. The status above cannot tell a sign-in that expired from one that
-   * holds, so a sign-in just done is told by this moving.
+   * What changes when a sign-in is done: the CLI's sign-in files being
+   * rewritten, and what its status dates a login by; null when there is
+   * neither to look at. The signed-in flag above cannot tell a sign-in that
+   * expired from one that holds, so a sign-in just done is told by this moving.
    */
-  signInStamp: number | null;
+  signInStamp: string | null;
   /** Command that signs the user in, run in a terminal on request. */
   loginCommand: string;
   /** Whether an API key is stored in Aime for the current provider, and in use. */
@@ -604,7 +605,7 @@ let revealHandle: number | null = null;
 /** What a sign-in is told apart from: the sign-in state before it, and after. */
 interface SignInState {
   signedIn: boolean | null;
-  stamp: number | null;
+  stamp: string | null;
 }
 
 /**

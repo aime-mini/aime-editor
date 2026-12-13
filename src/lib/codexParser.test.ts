@@ -160,4 +160,13 @@ describe("createCodexParser", () => {
     expect(parse(null)).toEqual([]);
     expect(parse({ no_type: true })).toEqual([]);
   });
+
+  it("says a usage limit is used up, ahead of the failure that carries Codex's own words", () => {
+    const parse = createCodexParser();
+    const message = "You've hit your usage limit. Upgrade to Plus to continue using Codex.";
+    expect(parse({ type: "turn.failed", error: { message } })).toEqual([
+      { kind: "limit" },
+      { kind: "error", message },
+    ]);
+  });
 });
