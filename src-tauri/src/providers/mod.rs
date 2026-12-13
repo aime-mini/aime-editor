@@ -812,6 +812,20 @@ pub struct ProviderHealth {
     pub api_key: bool,
     /// True when a key is stored but paused: the CLI runs on its own sign-in.
     pub api_key_paused: bool,
+    /// When the CLI's sign-in files were last rewritten, in milliseconds since
+    /// the epoch; changes when a sign-in is done. `None` when there is no
+    /// such file to look at.
+    pub sign_in_stamp: Option<u64>,
+}
+
+/// When the newest of `files` was last written, in milliseconds since the epoch.
+fn newest_write(files: &[std::path::PathBuf]) -> Option<u64> {
+    files
+        .iter()
+        .filter_map(|file| std::fs::metadata(file).and_then(|meta| meta.modified()).ok())
+        .filter_map(|written| written.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|since_epoch| u64::try_from(since_epoch.as_millis()).unwrap_or(u64::MAX))
+        .max()
 }
 
 /// Availability + sign-in probe (`<cli> --version`, then the adapter's auth
@@ -839,6 +853,7 @@ pub async fn provider_health(app: AppHandle, provider_id: String) -> Result<Prov
             login_command,
             api_key,
             api_key_paused,
+            sign_in_stamp: None,
         });
     }
 
@@ -860,6 +875,7 @@ pub async fn provider_health(app: AppHandle, provider_id: String) -> Result<Prov
         login_command,
         api_key,
         api_key_paused,
+        sign_in_stamp: newest_write(&adapter.sign_in_files()),
     })
 }
 
@@ -970,6 +986,32 @@ async fn hand_key_to_cli(adapter: &dyn Adapter, args: &[String], key: &str) -> R
 mod tests {
     use super::*;
     use generic::{GenericAdapter, ProviderConfig};
+
+    #[test]
+    fn a_sign_in_shows_as_the_newest_write_of_the_files_it_rewrites() {
+        let folder = std::env::temp_dir().join(format!("aime-sign-in-stamp-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("the folder should be created");
+        let credentials = folder.join("credentials.json");
+        let missing = folder.join("not-there.json");
+        assert_eq!(newest_write(&[missing.clone()]), None);
+
+        std::fs::write(&credentials, "{}").expect("the file should be written");
+        let first =
+            newest_write(&[credentials.clone(), missing.clone()]).expect("a written file has a stamp");
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        std::fs::File::options()
+            .write(true)
+            .open(&credentials)
+            .and_then(|file| file.set_modified(later))
+            .expect("the write time should be set");
+        let second = newest_write(&[credentials, missing]).expect("a written file has a stamp");
+
+        assert!(
+            second > first,
+            "a rewrite did not move the stamp: {first} then {second}"
+        );
+        std::fs::remove_dir_all(&folder).expect("the folder should be removed");
+    }
 
     /// The lines Claude 2.1.309 printed around a server started with
     /// `run_in_background`, in the order it printed them.

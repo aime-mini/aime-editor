@@ -97,6 +97,9 @@ export const en = {
   "ai.signedInAlready":
     "Already signed in to {provider}. If the AI still says its sign-in expired, sign in again.",
   "ai.signInAgain": "Sign in again",
+  "ai.signedInTitle": "Signed in",
+  "ai.signedInResuming": "Carrying on with the turn that was cut off.",
+  "ai.signedInReady": "The AI is ready to use again.",
   "ai.signInRequired": "{provider} is installed but not signed in yet.",
   "ai.signInRecheck": "Check again",
   "ai.useApiKey": "Use an API key instead",

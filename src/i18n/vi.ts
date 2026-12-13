@@ -99,6 +99,9 @@ export const vi: Record<TranslationKey, string> = {
   "ai.signedInAlready":
     "{provider} đã đăng nhập rồi. Nếu AI vẫn báo phiên đăng nhập hết hạn, hãy đăng nhập lại.",
   "ai.signInAgain": "Đăng nhập lại",
+  "ai.signedInTitle": "Đã đăng nhập",
+  "ai.signedInResuming": "Đang làm tiếp lượt bị ngắt.",
+  "ai.signedInReady": "AI đã dùng lại được.",
   "ai.signInRequired": "{provider} đã cài nhưng chưa đăng nhập.",
   "ai.signInRecheck": "Kiểm tra lại",
   "ai.useApiKey": "Dùng API key thay thế",

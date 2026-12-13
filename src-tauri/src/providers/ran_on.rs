@@ -72,13 +72,17 @@ fn claude_ran_on(session_id: &str) -> io::Result<Option<RanOn>> {
     Ok(last_matching(&read_tail(&file)?, claude_entry))
 }
 
-/// `projects` in the folder Claude Code is told to use, or in `~/.claude`.
-pub(super) fn claude_projects_dir() -> PathBuf {
+/// The folder Claude Code is told to use, or `~/.claude`.
+pub(super) fn claude_home() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
         .or_else(|| home_dir().map(|home| home.join(".claude")))
         .unwrap_or_default()
-        .join("projects")
+}
+
+/// `projects` in Claude Code's own folder.
+pub(super) fn claude_projects_dir() -> PathBuf {
+    claude_home().join("projects")
 }
 
 /// The session's file, in whichever project folder holds it - the folder name

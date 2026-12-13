@@ -22,8 +22,10 @@ import { formatProviderError } from "../lib/providerErrors";
 import { expectationKey, observe, type ObservedRun, type RanOn } from "../lib/ranOn";
 import { effortsOf, type DiscoveredModel } from "../lib/providers";
 import { notify } from "../lib/flows/notify";
+import { asksToSignInAgain } from "../lib/signInAsked";
 import { Typewriter } from "../lib/typewriter";
 import { useComposer } from "./composer";
+import { told } from "./notices";
 import { useWorkspace } from "./workspace";
 import {
   addUsage,
@@ -113,6 +115,7 @@ interface ProviderHealth {
   version: string | null;
   signedIn: boolean | null;
   loginCommand: string;
+  signInStamp: number | null;
   /** An API key is configured in Aime for this provider, and in use. */
   apiKey: boolean;
   /** A key is stored but paused: the CLI runs on its own sign-in. */
@@ -382,6 +385,12 @@ interface AiState {
   modelCatalog: Record<string, DiscoveredModel[]>;
   /** null = the CLI offers no sign-in probe, so nothing may be claimed. */
   signedIn: boolean | null;
+  /**
+   * When the CLI's sign-in files were last rewritten; null when it has none to
+   * look at. The status above cannot tell a sign-in that expired from one that
+   * holds, so a sign-in just done is told by this moving.
+   */
+  signInStamp: number | null;
   /** Command that signs the user in, run in a terminal on request. */
   loginCommand: string;
   /** Whether an API key is stored in Aime for the current provider, and in use. */
@@ -592,6 +601,23 @@ const typewriter = new Typewriter();
  */
 let answerEnded = false;
 let revealHandle: number | null = null;
+/** What a sign-in is told apart from: the sign-in state before it, and after. */
+interface SignInState {
+  signedIn: boolean | null;
+  stamp: number | null;
+}
+
+/**
+ * Whether a sign-in happened between two probes: the CLI went from signed out
+ * to signed in, or rewrote its sign-in files - the only sign there is of a
+ * sign-in that had expired, which the CLI keeps reporting as holding.
+ */
+function signInDone(before: SignInState, now: SignInState): boolean {
+  const cameIn = now.signedIn === true && before.signedIn !== true;
+  const rewritten = now.stamp !== null && now.stamp !== before.stamp;
+  return cameIn || rewritten;
+}
+
 /** Interval id of the sign-in watcher; at most one runs at a time. */
 let signInPollId: number | null = null;
 /** Whether the `providers.json` listener is up; it is registered once. */
@@ -1118,6 +1144,24 @@ export const useAi = create<AiState>((set, get) => {
     else void get().sendPrompt(ended, projectRoot);
   };
 
+  /**
+   * A sign-in the person did on request is finished: they are told, and the
+   * turn the expired sign-in cut off carries on - they asked for that work,
+   * and the sign-in was all that stood in its way.
+   */
+  const completeSignIn = () => {
+    const { lastError, interrupted, running, projectRoot } = get();
+    const waitedOnIt = lastError !== null && asksToSignInAgain(lastError);
+    const resumeIn = waitedOnIt && interrupted && !running ? projectRoot : null;
+    told(
+      translate("ai.signedInTitle"),
+      translate(resumeIn === null ? "ai.signedInReady" : "ai.signedInResuming"),
+    );
+    if (!waitedOnIt) return;
+    set({ lastError: null });
+    if (resumeIn !== null) void get().resumeTurn(resumeIn);
+  };
+
   const ensureListeners = async () => {
     if (listenersReady) return;
     listenersReady = true;
@@ -1196,6 +1240,7 @@ export const useAi = create<AiState>((set, get) => {
     providerHealth: "unknown",
     modelCatalog: {},
     signedIn: null,
+    signInStamp: null,
     loginCommand: "",
     apiKeyConfigured: false,
     apiKeyPaused: false,
@@ -1271,6 +1316,7 @@ export const useAi = create<AiState>((set, get) => {
         set({
           providerHealth: health.installed ? "ok" : "missing",
           signedIn: health.signedIn,
+          signInStamp: health.signInStamp,
           loginCommand: health.loginCommand,
           apiKeyConfigured: health.apiKey,
           apiKeyPaused: health.apiKeyPaused,
@@ -1278,7 +1324,6 @@ export const useAi = create<AiState>((set, get) => {
         if (health.apiKey || health.apiKeyPaused) void get().checkApiKey();
         else set({ apiKeyVerdict: null });
         watchApiKey();
-        if (health.signedIn === true) stopSignInWatch();
         // The CLI is there: it is the one source of what it can run today.
         if (health.installed) void get().loadModels(probed);
       } catch (err: unknown) {
@@ -1318,16 +1363,32 @@ export const useAi = create<AiState>((set, get) => {
 
     watchSignIn: () => {
       stopSignInWatch();
-      const startedAt = Date.now();
-      signInPollId = window.setInterval(() => {
-        // Give up quietly if the user abandoned the sign-in — the probe is
-        // cheap, but nothing should poll forever in the background.
-        if (Date.now() - startedAt > SIGN_IN_POLL_TIMEOUT_MS) {
-          stopSignInWatch();
-          return;
-        }
-        void get().checkHealth();
-      }, SIGN_IN_POLL_MS);
+      void (async () => {
+        // What the sign-in is told apart from is read now, not taken from an
+        // earlier probe: a turn since then may have refreshed the credentials.
+        await get().checkHealth();
+        const before = { signedIn: get().signedIn, stamp: get().signInStamp };
+        const startedAt = Date.now();
+        stopSignInWatch();
+        signInPollId = window.setInterval(() => {
+          // Give up quietly if the user abandoned the sign-in — the probe is
+          // cheap, but nothing should poll forever in the background.
+          if (Date.now() - startedAt > SIGN_IN_POLL_TIMEOUT_MS) {
+            stopSignInWatch();
+            return;
+          }
+          void get()
+            .checkHealth()
+            .then(() => {
+              // Ended - by Stop, a timeout or a newer watch - while the probe ran.
+              if (signInPollId === null) return;
+              const now = get();
+              if (!signInDone(before, { signedIn: now.signedIn, stamp: now.signInStamp })) return;
+              stopSignInWatch();
+              completeSignIn();
+            });
+        }, SIGN_IN_POLL_MS);
+      })();
     },
 
     closeProject: () => {
@@ -1563,6 +1624,7 @@ export const useAi = create<AiState>((set, get) => {
         lastError: null,
         providerHealth: "unknown",
         signedIn: null,
+        signInStamp: null,
         apiKeyConfigured: false,
         apiKeyPaused: false,
         apiKeyVerdict: null,

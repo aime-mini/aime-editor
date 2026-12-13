@@ -19,6 +19,8 @@ const MODE_FILE = path.join(fakeClaudeState, "mode.txt");
 const CALLS_FILE = path.join(fakeClaudeState, "calls.jsonl");
 const CONTINUE = "Continue";
 const SIGN_IN_AGAIN = "Sign in again";
+/** More than the health probe the sign-in watch starts with takes to answer. */
+const BASELINE_PROBE_MS = 6_000;
 const LABELS = { continueLabel: CONTINUE, signInLabel: SIGN_IN_AGAIN };
 
 const playNext = (scenario) => fs.writeFileSync(MODE_FILE, scenario);
@@ -291,6 +293,40 @@ describe("A chat turn that is more than one answer, or did not finish", () => {
     } finally {
       await recordTerminals(false);
     }
+  });
+
+  it("notices a sign-in done in the terminal, says so, and carries on with the turn it cut off", async () => {
+    playNext("signedOut");
+    await send("are you there again");
+    await until((p) => !p.running && p.signInAgain === 1, "the expired sign-in was not offered back");
+
+    await recordTerminals(true);
+    try {
+      await (await $("div.text-danger").$(`button=${SIGN_IN_AGAIN}`)).click();
+      await signInsReach(1, "Sign in again in the error");
+    } finally {
+      await recordTerminals(false);
+    }
+
+    // A person takes far longer to sign in than the probe that fixes what the
+    // sign-in is compared with; the test waits that probe out.
+    await browser.pause(BASELINE_PROBE_MS);
+    // What `claude auth login` leaves behind when it succeeds: the CLI keeps
+    // reporting a login that holds, and only its credentials file changes.
+    playNext("resume");
+    const config = process.env.CLAUDE_CONFIG_DIR;
+    fs.mkdirSync(config, { recursive: true });
+    fs.writeFileSync(path.join(config, ".credentials.json"), "{}");
+
+    const resumed = await until(
+      (p) => !p.running && p.answerText.includes("Picked up where it stopped."),
+      "the turn the sign-in cut off was not carried on after the sign-in",
+    );
+    assert.equal(resumed.errors.length, 0, "the sign-in error outstayed the sign-in");
+    assert.ok(
+      await browser.execute(() => document.body.innerText.includes("Carrying on with the turn that was cut off")),
+      "the person was not told they are signed in",
+    );
   });
 
   it("tells the person when a usage limit frees up and carries on only once they say so", async () => {

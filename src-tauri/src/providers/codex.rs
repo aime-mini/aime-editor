@@ -34,6 +34,8 @@ const NETWORK_OFF: &str = "sandbox_workspace_write.network_access=false";
 const WINDOWS_SANDBOX_UNELEVATED: &str = "windows.sandbox=unelevated";
 /// Codex's config file, in its home.
 const CODEX_CONFIG: &str = "config.toml";
+/// Where `codex login` stores its login, inside Codex's own folder.
+const CODEX_AUTH: &str = "auth.json";
 
 /// Codex has no `--append-system-prompt`, and overriding its base instructions
 /// file would replace them wholesale — so Aime's rules ride along with the
@@ -227,6 +229,10 @@ impl Adapter for CodexAdapter {
 
     fn auth_probe_args(&self) -> Option<&'static [&'static str]> {
         Some(&["login", "status"])
+    }
+
+    fn sign_in_files(&self) -> Vec<std::path::PathBuf> {
+        vec![super::catalog::codex_home().join(CODEX_AUTH)]
     }
 
     /// Codex ignores `OPENAI_API_KEY` while it has a stored login (measured:

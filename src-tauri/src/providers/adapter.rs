@@ -2,6 +2,7 @@ use super::{claude, codex, generic};
 use crate::mcp::{McpServer, McpServerSpec};
 use serde::Serialize;
 use serde_json::Value;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// How much the agent may do on its own. This is a setting rather than a
@@ -231,6 +232,15 @@ pub trait Adapter: Send + Sync {
     /// A cheap "is the user signed in?" probe. `None` = this CLI offers none,
     /// so the UI must not claim anything about the sign-in state.
     fn auth_probe_args(&self) -> Option<&'static [&'static str]>;
+
+    /// The files a sign-in of this CLI rewrites. The probe above cannot tell a
+    /// sign-in that expired from one that holds - both read the stored
+    /// credentials without using them - so a sign-in just done is told by
+    /// these changing. Empty when the CLI keeps its credentials elsewhere (a
+    /// keychain) or Aime does not know where.
+    fn sign_in_files(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
 
     /// Reads the probe's outcome. Most CLIs answer with their exit code;
     /// adapters whose CLI reports a signed-out state on exit 0 override this.

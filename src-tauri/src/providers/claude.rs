@@ -16,6 +16,10 @@ pub const COMMAND: &str = "claude";
 /// in `claude auth status` when it has picked one up.
 const API_KEY_VARIABLE: &str = "ANTHROPIC_API_KEY";
 
+/// Where Claude Code keeps its login on Windows and Linux, inside its own
+/// folder. macOS keeps it in the keychain, which leaves no file to look at.
+const CREDENTIALS_FILE: &str = ".credentials.json";
+
 /// One-shot calls (commit messages, ghost text, conflict merges) ask for one
 /// answer and can touch nothing, so the agent persona is dead weight in every
 /// request.
@@ -357,6 +361,10 @@ impl Adapter for ClaudeAdapter {
 
     fn auth_probe_args(&self) -> Option<&'static [&'static str]> {
         Some(&["auth", "status"])
+    }
+
+    fn sign_in_files(&self) -> Vec<std::path::PathBuf> {
+        vec![super::ran_on::claude_home().join(CREDENTIALS_FILE)]
     }
 
     /// `claude auth status` exits 0 even when signed out — the JSON decides.
