@@ -808,6 +808,9 @@ export const useAi = create<AiState>((set, get) => {
    * them.
    */
   const expectLimitReset = (resetsAt: number | null) => {
+    // One refusal is told twice - by the report with the reset time, and by the
+    // line that carries no time: the second must not forget the first's.
+    if (resetsAt === null && get().usageLimit?.reset === false) return;
     if (limitTimer !== null) clearTimeout(limitTimer);
     limitTimer = null;
     set({ usageLimit: { resetsAt, reset: false } });
@@ -1524,8 +1527,15 @@ export const useAi = create<AiState>((set, get) => {
     },
 
     resumeTurn: async (cwd) => {
-      const { sessionId, messages, running } = get();
-      if (running) return;
+      const { sessionId, messages, running, usageLimit } = get();
+      if (running) {
+        // A CLI kept up for a background task was refused and still runs: it
+        // takes the message that carries it on, once the limit has freed up.
+        if (usageLimit === null) return;
+        set({ usageLimit: null });
+        get().enqueuePrompt(translate("ai.continuePrompt"), {});
+        return;
+      }
       if (sessionId !== null) {
         // The cut-off turn is being dealt with; it must not offer itself again.
         set({ messages: patchLastAssistant(messages, withoutUnfinished) });

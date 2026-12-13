@@ -324,7 +324,9 @@ describe("A chat turn that is more than one answer, or did not finish", () => {
     );
     assert.equal(resumed.errors.length, 0, "the sign-in error outstayed the sign-in");
     assert.ok(
-      await browser.execute(() => document.body.innerText.includes("Carrying on with the turn that was cut off")),
+      await browser.execute(() =>
+        document.body.innerText.includes("Carrying on with the turn that was cut off"),
+      ),
       "the person was not told they are signed in",
     );
   });
@@ -376,6 +378,29 @@ describe("A chat turn that is more than one answer, or did not finish", () => {
     await until((p) => !p.running && p.answerText.includes("Picked up where it stopped."), "no continuation");
     assert.equal((await notice()).text, "", "the notice stays after the person continued");
     assert.ok(lastCall().args.includes("--resume"), "the conversation was not carried on in its own session");
+  });
+
+  it("shows a usage limit that refused a CLI kept up for a background task, and carries on in that process", async () => {
+    const calls = () => fs.readFileSync(CALLS_FILE, "utf8").trim().split("\n").length;
+    const before = calls();
+    playNext("limitBeside");
+    await send("watch the server");
+    await browser.waitUntil(async () => (await $("div.text-warn")).isExisting(), {
+      timeout: 20_000,
+      timeoutMsg: "the limit that refused a running CLI was never shown",
+    });
+    assert.ok((await until((p) => p.running, "the turn ended")).running, "the CLI should still be up");
+
+    await (await $("div.text-warn").$("button=Try now")).click();
+    await until(
+      (p) => p.answerText.includes("Picked up where it stopped."),
+      "the running CLI was never asked to carry on",
+    );
+    assert.equal(calls(), before + 1, "carrying on started a process of its own");
+    assert.equal(await (await $("div.text-warn")).isExisting(), false, "the notice outstayed the attempt");
+
+    await (await $('button[title="Stop"]')).click();
+    await until((p) => !p.running, "Stop did not end the turn the task kept going");
   });
 
   it("hands a conversation what the project remembers once, and again when it changes or the CLI compacts", async () => {

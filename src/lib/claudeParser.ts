@@ -65,6 +65,11 @@ interface ClaudeContentBlock {
 interface ClaudeAssistantLine {
   type: "assistant";
   message?: { content?: ClaudeContentBlock[] };
+  /**
+   * Set on the synthetic line the CLI writes for a failed API call
+   * (2.1.337 transcripts: `rate_limit` when the plan's limit is used up).
+   */
+  error?: string;
   /** Set on the lines of a subagent: the id of the Agent call that started it. */
   parent_tool_use_id?: string | null;
 }
@@ -113,6 +118,9 @@ interface ClaudeControlResponseLine {
 
 /** The `rate_limit_info.status` of a turn the service turned away. */
 const REFUSED_STATUS = "rejected";
+
+/** The `error` of the synthetic assistant line that reports a used-up usage limit. */
+const LIMIT_ERROR = "rate_limit";
 
 /** Names the requests that switch a running process (`providers/claude.rs`). */
 const SWITCH_REQUEST_PREFIX = "aime-switch-";
@@ -335,7 +343,7 @@ function parseLine(
 
     case "assistant": {
       const parentId = raw.parent_tool_use_id ?? undefined;
-      return (raw.message?.content ?? [])
+      const calls: UiAiEvent[] = (raw.message?.content ?? [])
         .filter((block) => block.type === "tool_use")
         .map((block) => ({
           kind: "tool-call",
@@ -344,6 +352,9 @@ function parseLine(
           id: block.id,
           parentId,
         }));
+      // The answer to a background task's notice can be this line with no
+      // rate-limit report beside it; the line alone is enough to say so.
+      return raw.error === LIMIT_ERROR ? [...calls, { kind: "limit" }] : calls;
     }
 
     case "result": {

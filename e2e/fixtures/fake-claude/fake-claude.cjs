@@ -427,6 +427,28 @@ const SCENARIOS = {
     process.exitCode = 1;
   },
 
+  /**
+   * The CLI stays up for a task it tracks and the AI service refuses the
+   * answer to that task's notice: the refusal is the CLI's own line alone, and
+   * the process lives on, taking the message that carries the work on.
+   */
+  async limitBeside({ say, system, result }) {
+    system("background_tasks_changed", {
+      tasks: [{ task_id: "s1", task_type: "local_bash", description: SERVER_TASK }],
+    });
+    emit({
+      type: "assistant",
+      error: "rate_limit",
+      message: { model: "<synthetic>", role: "assistant", content: [{ type: "text", text: LIMIT_REACHED }] },
+      parent_tool_use_id: null,
+    });
+    result(0, 0, { is_error: true, result: LIMIT_REACHED });
+    while (handed.length === 0) await pause(50);
+    takeUp();
+    say("Picked up where it stopped.");
+    result(1, 0.1);
+  },
+
   /** The AI service cannot be reached: the CLI retries, then gives up and exits 1. */
   async network({ system, result }) {
     for (let attempt = 1; attempt <= RETRIES_SHOWN; attempt += 1) {

@@ -233,6 +233,15 @@ describe("createClaudeParser", () => {
       expect(parseClaudeEvent(usage("rejected"))).toEqual([{ kind: "limit" }]);
     });
 
+    it("says it from the CLI's own line alone, as when it answers a background task's notice", () => {
+      const refused = {
+        type: "assistant",
+        error: "rate_limit",
+        message: { content: [{ type: "text", text: "You've hit your 5-hour limit" }] },
+      };
+      expect(parseClaudeEvent(refused)).toEqual([{ kind: "limit" }]);
+    });
+
     it("says nothing about the report that comes with every turn", () => {
       expect(parseClaudeEvent(usage("allowed", 1796457600))).toEqual([]);
     });
